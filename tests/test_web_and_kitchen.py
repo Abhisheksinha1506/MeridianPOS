@@ -235,6 +235,32 @@ class TestRegisterApi(WebTestCase):
             self.assertNotIn("innerHTML", text)
             self.assertNotIn("localStorage", text)
 
+    def test_admin_user_management_endpoints(self) -> None:
+        self.pos.auth.register_user("admin1", "synth-admin", Role.ADMIN)
+        _, login_body = self.request("POST", "/api/login", {"username": "admin1", "password": "synth-admin"})
+        admin_token = login_body["token"]
+        self.assertEqual(self.request("GET", "/api/users", token=self.boss_token)[0], 403)
+        status, listed = self.request("GET", "/api/users", token=admin_token)
+        self.assertEqual(status, 200)
+        self.assertIn("admin1", [u["username"] for u in listed["users"]])
+
+        self.assertEqual(
+            self.request("POST", "/api/users", {"username": "cash2", "password": "synth-pass-2", "role": "cashier"}, admin_token)[0],
+            200,
+        )
+        self.assertEqual(
+            self.request("POST", "/api/users/status", {"username": "cash2", "active": False}, admin_token)[0], 200
+        )
+        self.assertEqual(self.request("POST", "/api/login", {"username": "cash2", "password": "synth-pass-2"})[0], 401)
+        self.assertEqual(
+            self.request("POST", "/api/users/status", {"username": "cash2", "active": True}, admin_token)[0], 200
+        )
+        self.assertEqual(
+            self.request("POST", "/api/users/password", {"username": "cash2", "password": "new-pass-456"}, admin_token)[0],
+            200,
+        )
+        self.assertEqual(self.request("POST", "/api/login", {"username": "cash2", "password": "new-pass-456"})[0], 200)
+
 
 class TestWorkflows(WebTestCase):
     def run_workflow(self, name: str, **params):

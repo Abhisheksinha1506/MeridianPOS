@@ -272,6 +272,22 @@ class DBAuthManager:
         with self._db.transaction() as conn:
             return conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone() is not None
 
+    def list_users(self) -> list[dict[str, object]]:
+        """Return all users without password hashes."""
+        with self._db.transaction() as conn:
+            rows = conn.execute(
+                "SELECT username, role, active, created_at FROM users ORDER BY username"
+            ).fetchall()
+        return [
+            {
+                "username": row["username"],
+                "role": row["role"],
+                "active": bool(row["active"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+
     def authenticate(self, username: str, password: str, ttl_minutes: int = SESSION_MINUTES) -> SessionToken:
         """Verify credentials against SQLite and issue a signed SessionToken.
 

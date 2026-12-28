@@ -125,6 +125,10 @@ class WebApi:
         self._till_lock = threading.Lock()
         self.routes: dict[tuple[str, str], tuple[Iterable[Role], Callable[[Request], dict[str, Any]]]] = {
             ("GET", "/api/me"): (ALL_ROLES, self._me),
+            ("GET", "/api/users"): ((Role.ADMIN,), self._list_users),
+            ("POST", "/api/users"): ((Role.ADMIN,), self._add_user),
+            ("POST", "/api/users/status"): ((Role.ADMIN,), self._set_user_status),
+            ("POST", "/api/users/password"): ((Role.ADMIN,), self._reset_user_password),
             ("GET", "/api/localization"): (STAFF, self._get_localization),
             ("POST", "/api/localization"): ((Role.ADMIN,), self._set_localization),
             ("GET", "/api/catalog"): (OPERATORS, self._catalog),
@@ -202,6 +206,43 @@ class WebApi:
             "business_date": self._state.business_date,
             "localization": self._services.localization.current().to_dict(),
         }
+
+    def _list_users(self, request: Request) -> dict[str, Any]:
+        return {"users": self._services.auth.list_users()}
+
+    def _add_user(self, request: Request) -> dict[str, Any]:
+        username = _get(request.body, "username", str).strip()
+        password = _get(request.body, "password", str)
+        role = Role(_get(request.body, "role", str))
+        if len(password) < 8:
+            raise ValueError("The password must have at least 8 characters.")
+        if self._services.auth.user_exists(username):
+            raise ValueError(f"User {username} already exists.")
+        self._services.auth.register_user(username, password, role)
+        self._services.audit.record(request.token.username, "user_added", f"user={username} role={role.value}")
+        return {"username": username, "role": role.value, "active": True}
+
+    def _set_user_status(self, request: Request) -> dict[str, Any]:
+        username = _get(request.body, "username", str).strip()
+        active = _get(request.body, "active", bool)
+        if not active and username == request.token.username:
+            raise ValueError("An admin cannot disable their own account.")
+        if active:
+            self._services.auth.enable_user(username)
+            self._services.audit.record(request.token.username, "user_enabled", f"user={username}")
+        else:
+            self._services.auth.deactivate_user(username)
+            self._services.audit.record(request.token.username, "user_disabled", f"user={username}")
+        return {"username": username, "active": active}
+
+    def _reset_user_password(self, request: Request) -> dict[str, Any]:
+        username = _get(request.body, "username", str).strip()
+        password = _get(request.body, "password", str)
+        if len(password) < 8:
+            raise ValueError("The password must have at least 8 characters.")
+        self._services.auth.reset_password(username, password)
+        self._services.audit.record(request.token.username, "user_password_reset", f"user={username}")
+        return {"username": username, "reset": True}
 
     def _get_localization(self, request: Request) -> dict[str, Any]:
         return {

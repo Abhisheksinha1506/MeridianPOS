@@ -43,12 +43,21 @@ def financial_year_for_date(business_date: str, fy_start_month: int = 4) -> str:
     return _localized_fy(business_date, fy_start_month=fy_start_month)
 
 
-def next_sequence(conn: sqlite3.Connection, table: str, financial_year: str) -> int:
-    """Take the next document number of a financial year inside the caller's transaction."""
-    row = conn.execute(f"SELECT last_seq FROM {table} WHERE financial_year = ?", (financial_year,)).fetchone()
+def next_sequence(conn: sqlite3.Connection, table: str, key: str) -> int:
+    """Take the next document number of a sequence key inside the caller's transaction."""
+    row = conn.execute(f"SELECT last_seq FROM {table} WHERE financial_year = ?", (key,)).fetchone()
     number = int(row["last_seq"]) + 1 if row else 1
-    conn.execute(f"INSERT OR REPLACE INTO {table} (financial_year, last_seq) VALUES (?, ?)", (financial_year, number))
+    conn.execute(f"INSERT OR REPLACE INTO {table} (financial_year, last_seq) VALUES (?, ?)", (key, number))
     return number
+
+
+def allocate_document_no(conn: sqlite3.Connection, table: str, prefix: str, fy: str, config: StoreConfig) -> str:
+    """Allocate a unique invoice or credit-note number, partitioned by terminal_id for secondary tills."""
+    if config.device_number in ("1", "01"):
+        seq = next_sequence(conn, table, fy)
+        return f"{prefix}/{seq:06d}"
+    seq = next_sequence(conn, table, f"{config.terminal_id}:{fy}")
+    return f"{prefix}/{config.terminal_id}/{seq:06d}"
 
 
 def receipt_title(header: str, title: str) -> list[str]:
@@ -521,7 +530,7 @@ class SaleService:
         committed_at = datetime.now(timezone.utc).isoformat()
         with self._db.transaction(immediate=True) as conn:
             require_open_shift(conn, shift, self._config.terminal_id)
-            invoice_no = f"{fy}/{next_sequence(conn, 'invoice_sequences', fy):06d}"
+            invoice_no = allocate_document_no(conn, "invoice_sequences", fy, fy, self._config)
             tender_rows = conn.execute(
                 "SELECT tender_type, amount_paise, approval_code FROM sale_tenders WHERE sale_id = ? ORDER BY rowid",
                 (sale_id,),

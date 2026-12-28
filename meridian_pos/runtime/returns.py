@@ -28,10 +28,10 @@ from .payments import CASH, TENDER_NAMES
 from .register import (
     RECEIPT_WIDTH,
     Shift,
+    allocate_document_no,
     financial_year_for_date,
     format_inr,
     receipt_title,
-    next_sequence,
     require_open_shift,
     run_devices,
 )
@@ -378,7 +378,9 @@ class ReturnService:
             if row is None:  # Another process finished it.
                 return
             fy = financial_year_for_date(row["business_date"], fy_start_month=loc.profile.fy_start_month)
-            credit_note_no = f"CN{fy[2:]}/{next_sequence(conn, 'credit_note_sequences', fy):06d}"
+            credit_note_no = allocate_document_no(
+                conn, "credit_note_sequences", f"CN{fy[2:]}", fy, self._config
+            )
             items = json.loads(row["items_json"])
             tenders = conn.execute(
                 "SELECT tender_type, amount_paise, approval_code FROM return_tenders WHERE return_id = ? ORDER BY rowid",

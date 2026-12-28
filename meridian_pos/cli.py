@@ -19,7 +19,7 @@ from .core.database import DatabaseManager
 from .core.localization import COUNTRY_PROFILES, LocalizationService, get_country_profile
 from .core.logging_audit import AuditLogger, configure_file_logging
 from .core.security import DBAuthManager, Role, SecurityError, SessionToken, load_secret
-from .core.signing import server_tls_context
+from .core.signing import generate_manifest_keypair, server_tls_context
 from .peripherals.fiscal_manager import FiscalManager, z_report_as_dict
 from .peripherals.payment_driver import SimulatedPaymentTerminal
 from .provisioning.engine import ProvisioningEngine, ProvisioningResult
@@ -40,6 +40,7 @@ from .updates import UpdateManager, UpdatePoller, UpdateStatus, sign_updates
 
 TOKEN_SECRET_ENV = "MERIDIAN_HMAC_SECRET"
 MANIFEST_KEY_ENV = "MERIDIAN_MANIFEST_KEY"
+MANIFEST_SIGNING_KEY_ENV = "MERIDIAN_MANIFEST_SIGNING_KEY"
 MIN_PASSWORD_LENGTH = 8
 DEMO_USER = "cashier1"
 SERVER_HOST = "127.0.0.1"
@@ -110,8 +111,12 @@ def build_parser() -> argparse.ArgumentParser:
     update_sign = sub.add_parser("update-sign", help="Sign the packages listed in a folder's packages.json")
     update_sign.add_argument("--source", required=True)
     update_sign.add_argument("--version", required=True, type=int, help="Raise this number for each change")
+    update_sign.add_argument("--signing-key", help="Ed25519 private signing key file (or set MERIDIAN_MANIFEST_SIGNING_KEY)")
 
     sub.add_parser("update-ledger", help="Print the update history as XML")
+
+    keygen = sub.add_parser("manifest-keygen", help="Generate an Ed25519 keypair for signing and verifying manifests")
+    keygen.add_argument("--out-dir", required=True, help="Folder for manifest.key (private) and manifest.pub (public)")
 
     sod = sub.add_parser("fiscal-sod", help="Run Fiscal Start-of-Day")
     sod.add_argument("--date", required=True, help="Business date (YYYY-MM-DD)")
@@ -130,6 +135,7 @@ def build_parser() -> argparse.ArgumentParser:
     share_sign = sub.add_parser("store-share-sign", help="Sign a Back Office share after changing it")
     share_sign.add_argument("--share", required=True, help="Share that contains STORE_CONFIG")
     share_sign.add_argument("--version", required=True, type=int, help="Raise this number for each change")
+    share_sign.add_argument("--signing-key", help="Ed25519 private signing key file (or set MERIDIAN_MANIFEST_SIGNING_KEY)")
 
     sub.add_parser("recover", help="Check the database and finish or remove work that a crash interrupted")
 
@@ -470,7 +476,7 @@ def _update_check(args: argparse.Namespace, config: StoreConfig, db: DatabaseMan
 
 
 def _update_sign(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
-    count = sign_updates(Path(args.source), args.version, _manifest_key(config))
+    count = sign_updates(Path(args.source), args.version, _manifest_signing_key(args, config))
     print(f"Signed {count} package(s) as version {args.version}.")
     return 0
 
@@ -505,6 +511,29 @@ def _manifest_key(config: StoreConfig) -> bytes:
     return load_secret(MANIFEST_KEY_ENV, Path(config.manifest_key_file))
 
 
+def _manifest_signing_key(args: argparse.Namespace, config: StoreConfig) -> bytes:
+    if getattr(args, "signing_key", None):
+        return load_secret(MANIFEST_SIGNING_KEY_ENV, Path(args.signing_key))
+    if os.getenv(MANIFEST_SIGNING_KEY_ENV):
+        return load_secret(MANIFEST_SIGNING_KEY_ENV, Path(config.manifest_key_file))
+    return _manifest_key(config)
+
+
+def _manifest_keygen(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    priv_path, pub_path = out_dir / "manifest.key", out_dir / "manifest.pub"
+    if priv_path.exists() or pub_path.exists():
+        raise ValueError(f"Manifest keys already exist in {out_dir}.")
+    priv, pub = generate_manifest_keypair()
+    fd = os.open(priv_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(priv + b"\n")
+    pub_path.write_bytes(pub + b"\n")
+    print(f"Wrote {priv_path} (keep secret) and {pub_path} (deploy to terminals).")
+    return 0
+
+
 def _store_sync(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
     runtime_dir = Path(args.runtime_dir) if args.runtime_dir else _data_dir(args) / "runtime"
     logs = sorted(Path(config.log_dir).glob("*.log"))
@@ -515,7 +544,7 @@ def _store_sync(args: argparse.Namespace, config: StoreConfig, db: DatabaseManag
 
 
 def _store_share_sign(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
-    count = sign_store_share(Path(args.share), args.version, _manifest_key(config))
+    count = sign_store_share(Path(args.share), args.version, _manifest_signing_key(args, config))
     print(f"Signed {count} file(s) as version {args.version}.")
     return 0
 
@@ -623,6 +652,7 @@ COMMANDS = {
     "update-check": _update_check,
     "update-sign": _update_sign,
     "update-ledger": _update_ledger,
+    "manifest-keygen": _manifest_keygen,
     "fiscal-sod": _fiscal_sod,
     "fiscal-eod": _fiscal_eod,
     "idc-flush": _idc_flush,
