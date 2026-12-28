@@ -289,11 +289,90 @@ function draw(name, ...content) {
 // --- till --------------------------------------------------------------------
 
 let ticket;
+let heldTickets = [];
+let tillCatalog = [];
+let scanBuffer = "";
+let scanTimer = 0;
+
+function saveTicketState() {
+  try {
+    sessionStorage.setItem("meridian_ticket", JSON.stringify(ticket));
+    sessionStorage.setItem("meridian_held", JSON.stringify(heldTickets));
+  } catch { /* ignore storage quota errors */ }
+}
+
+function restoreTicketState() {
+  try {
+    const saved = sessionStorage.getItem("meridian_ticket");
+    if (saved) ticket = JSON.parse(saved);
+    const held = sessionStorage.getItem("meridian_held");
+    if (held) heldTickets = JSON.parse(held);
+  } catch { /* ignore corrupt storage */ }
+}
 
 function resetTicket() {
   // sent holds the exact payment request while its result is unknown; it blocks changes to the ticket.
   ticket = { lines: [], discount: null, key: newKey(), priced: null, sent: null };
+  saveTicketState();
 }
+
+function holdTicket() {
+  assertEditable();
+  if (!ticket.lines.length) throw new Error("Cart is empty.");
+  heldTickets.push(ticket);
+  resetTicket();
+}
+
+function recallTicket(index) {
+  assertEditable();
+  if (ticket.lines.length) heldTickets.push(ticket);
+  ticket = heldTickets.splice(index, 1)[0];
+  saveTicketState();
+}
+
+restoreTicketState();
+
+document.addEventListener("keydown", (event) => {
+  if (!session || screen !== "till" || byId("dialog").open) return;
+  const tag = (event.target && event.target.tagName) || "";
+  if (event.key === "F2") {
+    event.preventDefault();
+    const box = byId("sku-search");
+    if (box) { box.focus(); box.select(); }
+    return;
+  }
+  if (event.key === "F4") {
+    event.preventDefault();
+    if (ticket.lines.length && !ticket.sent) showDiscount();
+    return;
+  }
+  if (event.key === "F8") {
+    event.preventDefault();
+    if (ticket.lines.length && !ticket.sent) { holdTicket(); refreshTicket(); }
+    return;
+  }
+  if (event.key === "F9" || (event.ctrlKey && event.key === "Enter")) {
+    event.preventDefault();
+    if (ticket && ticket.priced) { if (ticket.sent) sendPayment(); else showPayment(); }
+    return;
+  }
+  // Global HID keyboard-wedge barcode scanner listener when focus is not in an input field.
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  if (event.key === "Enter" && scanBuffer.length >= 2) {
+    const code = scanBuffer.trim().toUpperCase();
+    scanBuffer = "";
+    clearTimeout(scanTimer);
+    const match = tillCatalog.find((p) => p.sku.toUpperCase() === code);
+    if (match) pick(match);
+    else notify(`Unknown barcode/SKU: ${code}`, true);
+    return;
+  }
+  if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    scanBuffer += event.key;
+    clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => { scanBuffer = ""; }, 120);
+  }
+});
 
 async function showTill() {
   const { shift, business_date: businessDate } = await api("/api/shift");
@@ -302,16 +381,34 @@ async function showTill() {
     return;
   }
   const { products } = await api("/api/catalog");
+  tillCatalog = products;
+  const grid = h("section", { className: "products", "aria-label": "Products" });
+  const renderProducts = (query = "") => {
+    const q = query.trim().toLowerCase();
+    const list = q ? products.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)) : products;
+    grid.replaceChildren(...(list.length ? list.map(productButton) : [h("p", { className: "muted" }, "No matching products.")]));
+  };
+  const search = h("input", {
+    id: "sku-search", type: "search", placeholder: "Search SKU / name or scan (F2)…", autocomplete: "off",
+    oninput: (e) => renderProducts(e.target.value),
+    onkeydown: (e) => {
+      if (e.key === "Enter") {
+        const q = e.target.value.trim().toUpperCase();
+        const exact = products.find((p) => p.sku.toUpperCase() === q);
+        if (exact) { e.preventDefault(); e.target.value = ""; renderProducts(""); pick(exact); }
+      }
+    },
+  });
+  renderProducts();
   draw("till",
     h("div", { className: "toolbar" },
       h("span", {}, `Shift open: ${shift.operator}, ${shift.business_date}`),
+      search,
       button("Return or void", showFindSale),
       button("Cash in or out", showCashMovement),
       button("Close shift", showCloseShift)),
     h("div", { className: "till" },
-      h("section", { className: "products", "aria-label": "Products" },
-        products.length ? products.map(productButton)
-          : h("p", { className: "muted" }, "No products. Import a catalog first.")),
+      grid,
       h("section", { id: "ticket", "aria-label": "Current order" })));
   await refreshTicket();
 }
@@ -349,6 +446,7 @@ async function addLine(product, modifiers) {
   const same = ticket.lines.find((line) => line.sku === product.sku && line.modifiers.join() === modifiers.join());
   if (same) same.quantity += 1;
   else ticket.lines.push({ sku: product.sku, modifiers, quantity: 1 });
+  saveTicketState();
   await refreshTicket();
 }
 
@@ -361,6 +459,7 @@ async function changeQuantity(index, change) {
   ticket.lines[index].quantity += change;
   if (ticket.lines[index].quantity < 1) ticket.lines.splice(index, 1);
   if (!ticket.lines.length) ticket.discount = null;
+  saveTicketState();
   await refreshTicket();
 }
 
@@ -378,11 +477,15 @@ async function refreshTicket() {
   const box = byId("ticket");
   if (!box) return;
   const { priced } = current;
+  const heldBar = heldTickets.length
+    ? h("div", { className: "actions" }, heldTickets.map((_, i) =>
+      button(`Recall #${i + 1}`, async () => { recallTicket(i); await refreshTicket(); })))
+    : null;
   if (!priced) {
-    box.replaceChildren(h("h2", {}, "Order"), h("p", { className: "muted" }, "Choose a product to start."));
+    box.replaceChildren(h("h2", {}, "Order"), heldBar, h("p", { className: "muted" }, "Choose a product to start."));
     return;
   }
-  box.replaceChildren(h("h2", {}, "Order"),
+  box.replaceChildren(h("h2", {}, "Order"), heldBar,
     h("ul", {}, priced.lines.map((line, index) => h("li", {},
       h("div", {}, h("strong", {}, line.name),
         line.modifiers.map((modifier) => h("small", {}, modifier.name)),
@@ -398,8 +501,9 @@ async function refreshTicket() {
       h("dt", { className: "total" }, "Total"), h("dd", { className: "total" }, rupees(priced.total_paise))),
     h("div", { className: "actions" },
       button("Clear", async () => { assertEditable(); resetTicket(); await refreshTicket(); }),
-      button("Discount", async () => { assertEditable(); showDiscount(); }),
-      button(`Pay ${rupees(priced.total_paise)}`, async () => { if (ticket.sent) await sendPayment(); else showPayment(); }, "primary")));
+      button("Hold (F8)", async () => { holdTicket(); await refreshTicket(); }),
+      button("Discount (F4)", async () => { assertEditable(); showDiscount(); }),
+      button(`Pay ${rupees(priced.total_paise)} (F9)`, async () => { if (ticket.sent) await sendPayment(); else showPayment(); }, "primary")));
 }
 
 function showDiscount() {

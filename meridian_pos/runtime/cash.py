@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from ..core.database import DatabaseManager
 from ..core.logging_audit import AuditLogger
 from ..core.security import OPERATORS, DBAuthManager, SessionToken
+from ..peripherals.hal import CashDrawer
 from .payments import CASH
 
 # Sign of each movement type in the expected drawer amount.
@@ -86,3 +87,15 @@ class CashManager:
                 ),
             )
         self._audit.record(token.username, "cash_movement", f"{movement_type} {amount_paise} shift={shift.shift_id}")
+
+    def open_drawer_manual(
+        self, token: SessionToken, drawer: CashDrawer, reason: str, approval: SessionToken | None = None
+    ) -> str:
+        """Open the cash drawer outside a sale with supervisor/admin approval and an audit record."""
+        self._auth.verify_token(token, required_roles=OPERATORS)
+        if not reason.strip():
+            raise ValueError("A reason is required to open the cash drawer manually.")
+        approver = self._auth.require_approver(token, approval, "Manual cash drawer open")
+        drawer.open()
+        self._audit.record(token.username, "manual_drawer_open", f"reason={reason.strip()} approved_by={approver}")
+        return approver

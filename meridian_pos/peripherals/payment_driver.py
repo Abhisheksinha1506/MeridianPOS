@@ -6,10 +6,27 @@ import hashlib
 import json
 import os
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import Enum
 from pathlib import Path
+from urllib.parse import urlencode
 
 from .hal import PaymentTerminal, PeripheralError, PeripheralErrorCode
+
+
+def build_upi_qr_uri(vpa: str, merchant_name: str, amount_paise: int, txn_ref: str, note: str = "") -> str:
+    """Return a standard NPCI UPI deep-link URI suitable for rendering as a dynamic payment QR."""
+    if not vpa.strip() or "@" not in vpa:
+        raise ValueError("A valid UPI VPA (e.g. merchant@upi) is required.")
+    if amount_paise < 1:
+        raise ValueError("UPI amount must be at least 1 paisa.")
+    if not txn_ref.strip():
+        raise ValueError("Transaction reference is required.")
+    amount_str = str((Decimal(amount_paise) / Decimal(100)).quantize(Decimal("0.01")))
+    params = {"pa": vpa.strip(), "pn": merchant_name.strip() or "MeridianPOS", "tr": txn_ref.strip(), "am": amount_str, "cu": "INR"}
+    if note.strip():
+        params["tn"] = note.strip()
+    return f"upi://pay?{urlencode(params)}"
 
 
 class PaymentTransactionType(str, Enum):

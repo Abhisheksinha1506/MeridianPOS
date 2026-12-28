@@ -235,6 +235,60 @@ class TestRegisterApi(WebTestCase):
             self.assertNotIn("innerHTML", text)
             self.assertNotIn("localStorage", text)
 
+    def test_manual_cash_drawer_open_requires_supervisor_and_audits(self) -> None:
+        self.assertEqual(
+            self.request("POST", "/api/cash/open-drawer", {"reason": "make change"}, self.cash_token)[0], 403
+        )
+        status, body = self.request(
+            "POST",
+            "/api/cash/open-drawer",
+            {"reason": "make change", "approver": {"username": "boss1", "password": "synth-pass"}},
+            self.cash_token,
+        )
+        self.assertEqual((status, body["status"], body["approved_by"]), (200, "opened", "boss1"))
+        self.assertEqual(self.pos.drawer.open_count, 1)
+        self.assertIn(
+            ("cash1", "manual_drawer_open", "reason=make change approved_by=boss1"),
+            self.rows("SELECT actor, action, detail FROM audit_logs WHERE action = 'manual_drawer_open'"),
+        )
+
+    def test_escpos_printer_drawer_and_upi_qr(self) -> None:
+        from meridian_pos.peripherals.escpos import (
+            ESC_DRAWER_KICK,
+            ESC_INIT,
+            GS_CUT_PARTIAL,
+            EscPosCashDrawer,
+            EscPosReceiptPrinter,
+            TcpEscPosTransport,
+        )
+        from meridian_pos.peripherals.hal import PeripheralError, TcpTransportConfig
+        from meridian_pos.peripherals.payment_driver import build_upi_qr_uri
+
+        sent: list[bytes] = []
+
+        class _MemTransport:
+            def send(self, data: bytes) -> None:
+                sent.append(data)
+
+        transport = _MemTransport()
+        EscPosReceiptPrinter(transport, paper_mm=58).print_receipt("A" * 40)
+        self.assertTrue(sent[0].startswith(ESC_INIT))
+        self.assertIn(b"A" * 32, sent[0])
+        self.assertNotIn(b"A" * 33, sent[0])
+        self.assertTrue(sent[0].endswith(GS_CUT_PARTIAL))
+
+        EscPosCashDrawer(transport).open()
+        self.assertEqual(sent[1], ESC_DRAWER_KICK)
+
+        with self.assertRaises(PeripheralError):
+            TcpEscPosTransport(TcpTransportConfig("127.0.0.1", 1, timeout_sec=1)).send(b"x")
+
+        uri = build_upi_qr_uri("shop@upi", "Meridian QSR", 12650, "FY26-27/000001")
+        self.assertTrue(uri.startswith("upi://pay?"))
+        self.assertIn("pa=shop%40upi", uri)
+        self.assertIn("am=126.50", uri)
+        self.assertIn("cu=INR", uri)
+
 
 class TestWorkflows(WebTestCase):
     def run_workflow(self, name: str, **params):
