@@ -106,8 +106,11 @@ foreach ($Spec in $Terminals) {
         "subjectAltName=$($SanEntries -join ',')" | Set-Content -Path $ExtFile -Encoding ASCII
 
         & openssl genrsa -out $ServerKey 2048
+        if ($LASTEXITCODE -ne 0) { throw "openssl failed to create the key for $Name. Remove $TermDir, then try again." }
         & openssl req -new -key $ServerKey -subj "/CN=$Name" -out $ServerCsr
+        if ($LASTEXITCODE -ne 0) { throw "openssl failed to create the request for $Name. Remove $TermDir, then try again." }
         & openssl x509 -req -in $ServerCsr -CA $CaCrt -CAkey $CaKey -CAcreateserial -out $ServerCrt -days 825 -sha256 -extfile $ExtFile
+        if ($LASTEXITCODE -ne 0) { throw "openssl failed to create the certificate for $Name. Remove $TermDir, then try again." }
         Remove-Item -Force $ServerCsr, $ExtFile
     }
 }

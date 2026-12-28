@@ -138,6 +138,12 @@ jobs:
           }
           Write-Host "Checked $($Files.Count) items."
 
+          # An empty host name makes openssl fail. The script must stop and say so.
+          $Message = ""
+          try { .\deploy\make_store_keys.ps1 -OutDir $Keys "POS03=," } catch { $Message = "$_" }
+          Write-Host "Message: $Message"
+          if ($Message -notlike "openssl failed*") { throw "The openssl failure was not reported." }
+
           # An ordinary folder in C:\ is readable by other users.
           New-Item -ItemType Directory C:\open-keys | Out-Null
           $Message = ""

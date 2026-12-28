@@ -94,7 +94,7 @@ MeridianPOS/
 │   ├── runtime/                    # Register, cart, returns, cash, stock, kitchen, console, WayStation
 │   ├── web/                        # Web console (vanilla HTML, CSS, JavaScript)
 │   └── cli.py                      # Unified CLI (`python3 -m meridian_pos`)
-├── tests/                          # 208 automated unit & integration tests
+├── tests/                          # 209 automated unit & integration tests
 ├── Makefile
 └── pyproject.toml
 ```

@@ -82,6 +82,14 @@ class TestDeployment(unittest.TestCase):
         self.assertIn("UTF8Encoding($false)", script)
         self.assertNotIn("Set-Content -Path $StoreIni", script)
 
+    def test_windows_key_script_checks_every_openssl_call(self) -> None:
+        """A failed call must not end with "Store keys created"."""
+        lines = (ROOT / "deploy" / "make_store_keys.ps1").read_text(encoding="utf-8").splitlines()
+        calls = [number for number, line in enumerate(lines) if line.strip().startswith("& openssl ")]
+        self.assertEqual(len(calls), 5)
+        for number in calls:
+            self.assertIn("if ($LASTEXITCODE -ne 0) { throw ", lines[number + 1])
+
     def test_windows_key_folder_is_private_before_the_first_key(self) -> None:
         script = (DEPLOY / "make_store_keys.ps1").read_text(encoding="utf-8")
         self.assert_in_order(
