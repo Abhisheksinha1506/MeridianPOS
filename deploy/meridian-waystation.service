@@ -1,0 +1,29 @@
+[Unit]
+Description=MeridianPOS web console and WayStation server
+After=network.target meridian-provision-resume.service
+
+[Service]
+Type=simple
+User=meridian
+Group=meridian
+WorkingDirectory=/var/lib/meridian-pos
+Environment=PYTHONSAFEPATH=1 PYTHONPATH=/opt/meridian-pos/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# WAYSTATION_ARGS in this file sets the address and the TLS files.
+EnvironmentFile=/etc/meridian-pos/waystation.env
+ExecStartPre=/usr/bin/python3 -m meridian_pos --config /etc/meridian-pos/store.ini --db /var/lib/meridian-pos/meridian_pos.db recover
+ExecStart=/usr/bin/python3 -m meridian_pos --config /etc/meridian-pos/store.ini --db /var/lib/meridian-pos/meridian_pos.db waystation $WAYSTATION_ARGS
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/meridian-pos
+
+[Install]
+WantedBy=multi-user.target

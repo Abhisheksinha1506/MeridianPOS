@@ -1,0 +1,28 @@
+{
+  "products": [
+    {
+      "sku": "QSR-BGR-01",
+      "name": "Classic Veg Burger",
+      "unit_price_paise": 12000,
+      "gst_rate_bps": 500,
+      "modifiers": [
+        {"id": "CHEESE", "name": "Extra cheese", "price_delta_paise": 2500},
+        {"id": "NO-ONION", "name": "No onion", "price_delta_paise": 0}
+      ]
+    },
+    {"sku": "QSR-FRY-01", "name": "Salted Fries (M)", "unit_price_paise": 8000, "gst_rate_bps": 500},
+    {"sku": "QSR-BEV-01", "name": "Sparkling Cola (M)", "unit_price_paise": 7000, "gst_rate_bps": 1800},
+    {"sku": "QSR-WRP-01", "name": "Paneer Wrap", "unit_price_paise": 14000, "gst_rate_bps": 500},
+    {
+      "sku": "QSR-MEAL-01",
+      "name": "Classic Burger Meal",
+      "unit_price_paise": 23000,
+      "gst_rate_bps": 500,
+      "components": [
+        {"sku": "QSR-BGR-01", "quantity": 1},
+        {"sku": "QSR-FRY-01", "quantity": 1},
+        {"sku": "QSR-BEV-01", "quantity": 1}
+      ]
+    }
+  ]
+}

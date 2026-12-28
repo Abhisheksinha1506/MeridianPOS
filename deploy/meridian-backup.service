@@ -1,0 +1,15 @@
+[Unit]
+Description=MeridianPOS database backup
+
+[Service]
+Type=oneshot
+User=meridian
+Group=meridian
+WorkingDirectory=/var/lib/meridian-pos
+Environment=PYTHONSAFEPATH=1 PYTHONPATH=/opt/meridian-pos/app PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m meridian_pos --config /etc/meridian-pos/store.ini --db /var/lib/meridian-pos/meridian_pos.db backup
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/meridian-pos

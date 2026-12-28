@@ -1,0 +1,8 @@
+type,item_code,name,price_rupees,price_includes_gst,gst_percent,option_code,quantity,active
+item,EXAMPLE-BURGER,Example burger,120.00,,,,,yes
+modifier,EXAMPLE-BURGER,Extra cheese,20.00,,,CHEESE,,
+modifier,EXAMPLE-BURGER,No bun,-10.00,,,NO-BUN,,
+item,EXAMPLE-COLA,Example cola,70.00,,,,,yes
+item,EXAMPLE-MEAL,Example meal,170.00,,,,,yes
+combo_item,EXAMPLE-MEAL,,,,,EXAMPLE-BURGER,1,
+combo_item,EXAMPLE-MEAL,,,,,EXAMPLE-COLA,1,

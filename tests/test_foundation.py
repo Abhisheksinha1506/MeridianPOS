@@ -1,0 +1,222 @@
+"""Tests for migrations, threading, secrets, config validation, log retention, and backups."""
+
+from __future__ import annotations
+
+import logging
+import os
+import sqlite3
+import tempfile
+import threading
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from meridian_pos.core import (
+    AuditLogger,
+    BackupError,
+    BackupManager,
+    DatabaseManager,
+    DBAuthManager,
+    Role,
+    SecurityError,
+    configure_file_logging,
+    load_secret,
+    load_store_config,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+LEGACY_SQL = ROOT / "tests" / "fixtures" / "database_v1.sql"
+CONFIG_PATH = ROOT / "config" / "store_default.ini"
+
+
+def create_legacy_database(path: Path) -> None:
+    conn = sqlite3.connect(path)
+    conn.executescript(LEGACY_SQL.read_text(encoding="utf-8"))
+    conn.close()
+
+
+class TempDirTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def open_db(self, path: Path | str = ":memory:") -> DatabaseManager:
+        db = DatabaseManager(path)
+        self.addCleanup(db.close)
+        return db
+
+
+class TestDatabase(TempDirTestCase):
+    def test_legacy_database_is_migrated_without_data_loss(self) -> None:
+        path = self.tmp / "legacy.db"
+        create_legacy_database(path)
+        for _ in range(2):  # Opening twice must be harmless.
+            db = DatabaseManager(path)
+            with db.transaction() as conn:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], db.schema_version)
+                self.assertEqual(conn.execute("SELECT total_paise FROM sales").fetchone()[0], 33460)
+                self.assertEqual(conn.execute("SELECT gross_cents FROM fiscal_z_reports").fetchone()[0], 33460)
+            db.close()
+
+    def test_newer_database_is_refused(self) -> None:
+        path = self.tmp / "new.db"
+        conn = sqlite3.connect(path)
+        conn.execute("PRAGMA user_version = 9999")
+        conn.close()
+        with self.assertRaises(RuntimeError):
+            DatabaseManager(path)
+
+    def test_shared_connection_is_thread_safe(self) -> None:
+        audit = AuditLogger(self.open_db())
+        audit.record("t", "start", "x")
+        errors: list[Exception] = []
+
+        def work() -> None:
+            for _ in range(200):
+                try:
+                    audit.query(limit=5)
+                except Exception as exc:
+                    errors.append(exc)
+
+        threads = [threading.Thread(target=work) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+
+
+class TestSecretsAndTokens(TempDirTestCase):
+    def test_secret_file_is_created_private_and_reused(self) -> None:
+        path = self.tmp / "keys" / "token.key"
+        with mock.patch.dict(os.environ, clear=False) as env:
+            env.pop("MERIDIAN_HMAC_SECRET", None)
+            secret = load_secret("MERIDIAN_HMAC_SECRET", path, create=True)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(load_secret("MERIDIAN_HMAC_SECRET", path), secret)
+            path.chmod(0o644)
+            with self.assertRaises(SecurityError):
+                load_secret("MERIDIAN_HMAC_SECRET", path)
+            with self.assertRaises(SecurityError):
+                load_secret("MERIDIAN_HMAC_SECRET", self.tmp / "missing.key")
+
+    def test_environment_secret_must_be_long(self) -> None:
+        with mock.patch.dict(os.environ, {"MERIDIAN_HMAC_SECRET": "short"}):
+            with self.assertRaises(SecurityError):
+                load_secret("MERIDIAN_HMAC_SECRET", self.tmp / "k")
+        with mock.patch.dict(os.environ, {"MERIDIAN_HMAC_SECRET": "s" * 32}):
+            self.assertEqual(load_secret("MERIDIAN_HMAC_SECRET", self.tmp / "k"), b"s" * 32)
+
+    def test_token_follows_current_user_state(self) -> None:
+        db = self.open_db()
+        auth = DBAuthManager(db, secret_key=b"k" * 32)
+        auth.register_user("amy", "synth-pass", Role.SUPERVISOR)
+        token = auth.authenticate("amy", "synth-pass")
+        self.assertTrue(DBAuthManager(db, secret_key=b"k" * 32).verify_token(token))
+        auth.register_user("amy", "synth-pass", Role.CASHIER)
+        with self.assertRaises(SecurityError):
+            auth.verify_token(token)
+        token = auth.authenticate("amy", "synth-pass")
+        auth.deactivate_user("amy")
+        with self.assertRaises(SecurityError):
+            auth.verify_token(token)
+
+
+class TestConfigValidation(TempDirTestCase):
+    def load_with(self, old: str, new: str):
+        text = CONFIG_PATH.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path = self.tmp / "store.ini"
+        path.write_text(text.replace(old, new), encoding="utf-8")
+        return load_store_config(path)
+
+    def test_invalid_values_fail_fast(self) -> None:
+        for old, new in (
+            ("idc_target_port = 8888", "idc_target_port = 70000"),
+            ("idc_target_port = 8888", "idc_target_port = abc"),
+            ("ip_address = 127.0.0.1", "ip_address = 300.1.1.1"),
+            ("timezone = Asia/Kolkata", "timezone = Mars/Base"),
+            ("default_opening_float_paise = 0", "default_opening_float_paise = 10.5"),
+            ("log_history_days = 180", "log_history_days = 0"),
+        ):
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                self.load_with(old, new)
+
+    def test_data_path_that_is_a_file_is_refused(self) -> None:
+        blocker = self.tmp / "file"
+        blocker.write_text("x", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.load_with("backup_dir = data/backups", f"backup_dir = {blocker}")
+
+
+class TestLogs(TempDirTestCase):
+    def test_file_logs_rotate(self) -> None:
+        audit = AuditLogger(self.open_db(), logger_name="meridian_test_rotation")
+        logger = logging.getLogger("meridian_test_rotation")
+        logger.propagate = False
+        handler = configure_file_logging(self.tmp / "logs", "meridian_test_rotation", max_bytes=500, backup_count=2)
+        self.assertIs(configure_file_logging(self.tmp / "logs", "meridian_test_rotation"), handler)
+        for number in range(40):
+            audit.record("t", "event", f"number={number}")
+        handler.close()
+        logger.removeHandler(handler)
+        files = list((self.tmp / "logs").iterdir())
+        self.assertEqual(len(files), 3)
+        self.assertIn("number=39", (self.tmp / "logs" / "meridian_pos.log").read_text(encoding="utf-8"))
+
+    def test_prune_removes_only_old_audit_rows(self) -> None:
+        db = self.open_db()
+        audit = AuditLogger(db)
+        audit.record("t", "old", "x")
+        old = (datetime.now(timezone.utc) - timedelta(days=181)).isoformat()
+        with db.transaction() as conn:
+            conn.execute("UPDATE audit_logs SET created_at = ?", (old,))
+        audit.record("t", "new", "x")
+        self.assertEqual(audit.prune(180), 1)
+        self.assertEqual([r["action"] for r in audit.query()], ["audit_pruned", "new"])
+        with self.assertRaises(ValueError):
+            audit.prune(0)
+
+
+class TestBackup(TempDirTestCase):
+    def test_backup_corrupt_restore_recovers_everything(self) -> None:
+        path = self.tmp / "pos.db"
+        create_legacy_database(path)
+        db = DatabaseManager(path)
+        backups = BackupManager(db, AuditLogger(db), self.tmp / "backups", keep=2)
+        tables = ("users", "shifts", "sales", "invoice_sequences", "fiscal_z_reports")
+
+        def snapshot(manager: DatabaseManager) -> dict:
+            with manager.transaction() as conn:
+                return {t: [tuple(r) for r in conn.execute(f"SELECT * FROM {t}")] for t in tables}
+
+        before = snapshot(db)
+        created = [backups.create() for _ in range(3)]
+        self.assertFalse(created[0].exists())
+        self.assertEqual(created[2].stat().st_mode & 0o777, 0o600)
+        with self.assertRaises(BackupError):
+            BackupManager.restore(created[2], path)  # Database is still open.
+        db.close()
+
+        path.write_bytes(b"damaged" * 1000)
+        safety_copy = BackupManager.restore(created[2], path)
+        self.assertEqual(safety_copy.read_bytes()[:7], b"damaged")
+        self.assertEqual(snapshot(self.open_db(path)), before)
+
+    def test_damaged_backup_is_refused_and_target_kept(self) -> None:
+        path = self.tmp / "pos.db"
+        create_legacy_database(path)
+        content = path.read_bytes()
+        bad = self.tmp / "bad.db"
+        bad.write_bytes(b"not a database" * 100)
+        with self.assertRaises(BackupError):
+            BackupManager.restore(bad, path)
+        with self.assertRaises(BackupError):
+            BackupManager.restore(self.tmp / "missing.db", path)
+        self.assertEqual(path.read_bytes(), content)
+
+
+if __name__ == "__main__":
+    unittest.main()

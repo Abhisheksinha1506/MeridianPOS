@@ -1,0 +1,1 @@
+"""MeridianPOS automated test suite."""

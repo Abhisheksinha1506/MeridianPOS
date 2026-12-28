@@ -1,0 +1,213 @@
+{\rtf1\ansi\ansicpg1252\deff0\deflang1033\deflangfe2052{\fonttbl{\f0\fswiss\fprq2\fcharset0 Arial;}{\f1\fnil\fcharset2 Symbol;}}
+{\colortbl ;\red0\green0\blue0;}
+{\*\generator Msftedit 5.41.21.2510;}\viewkind4\uc1\pard\nowidctlpar\li720\qc\lang9\b\f0\fs24 Elo Touch Solutions Multi-touch Driver Release Notes\lang1033\b0\par
+\pard\nowidctlpar\li3240\qc\par
+\pard\nowidctlpar\li720\qc\lang9\fs22 Elo Touch Solutions\lang1033\fs24\par
+\lang9\fs22 1033 McCarthy Blvd\line Milpitas, CA  95035\lang1033\fs24\par
+\pard\nowidctlpar\li3240\qc\par
+\pard\nowidctlpar\li720\qc\lang9\b Package Version:\b0  6.8.0\lang1033\par
+\lang9\b Release Date:\b0  February 29, 2016\lang1033\par
+\pard\nowidctlpar\li720\par
+\par
+\lang9\b 1.  Known Issues\lang1033\b0\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\sb100\sa100\fs20 For 2521 (PID 0x27) controllers with firmware versions older than 6.2, sometimes the touchscreen does not respond to touches in either the upper or lower 1-inch region of the monitor. In that case, the monitor needs to be power cycled, then re-calibrated to restore normal touch. If power cycling the monitor is not working, the utiltiy EloCalMgr.exe (located in the target installation folder) can be used to reset the controller.  \par
+{\pntext\f1\'B7\tab}In forced mouse mode, calibration on spanned display mode is not supported.\par
+\pard\nowidctlpar\li1080\par
+\pard\nowidctlpar\li720\lang9\b\fs24 2.  Multi-touch pacakge 6.x APIs vs. single-touch 5.x APIs\lang1033\b0\par
+\pard\nowidctlpar\li720\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\fs20 Applications written with Elo's single-touch 5.x APIs will not work with multi-touch 6.x installation. These applications need to be updated (re-compile and link) in order to work with multi-touch pacakge 6.x.\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlcont\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\li720\fs24\par
+\lang9\b{\pntext\f1\'B7\tab}3.  History of Changes\lang1033\b0\par
+{\pntext\f1\'B7\tab}\par
+\lang9\ul\fs22{\pntext\f1\'B7\tab}Release 3.0.1\lang1033\ulnone\fs24\par
+{\pntext\f1\'B7\tab}\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\lang9\fs20 EloMtApi: pre-cal not committed to NVRam.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}USB driver: pivot test missing drawing segments\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}EloConfig.exe: added command line parameter \ldblquote /align\rdblquote  to allow video alignment.\lang1033\fs24\par
+\pard\nowidctlpar\li720\par
+\lang9\ul\fs22 Release 3.0.2\lang1033\ulnone\fs24\par
+\pard\nowidctlpar\fi-360\li1440\tx720\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\lang9\fs20 Write NVRam is turned off by default (EloOptions.ini).\lang1033\fs24\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlcont\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\li1080\tx8490\lang9\fs21\tab\lang1033\fs24\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlcont\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\li720\lang9\ul\fs22 Release 4.0.1\lang1033\ulnone\fs24\par
+{\pntext\f1\'B7\tab}\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\lang9\fs20 Support motherboard beep on Windows 7 (both 32-bit and 64-bit systems).\lang1033\fs24\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\lang9\fs20 Support optical touch screens: 0x202E-0x06 (dual-touch) and 0x04E7-0x80 (four-touches).\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Sending user defined Smartset commands (in EloOptions.ini) at system startup or driver loading. \lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Utility to allow user to define touch enabled areas (EloTouchZones.exe).\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Position log files in \ldblquote Elo Touch Systems\rdblquote  folder under \ldblquote ProgramData\rdblquote .\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}During calibration, once a monitor is touched, the session should be completed on that monitor.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Incorrect Windows Monitor number showed in Property page if the system has un-connected video port.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}IT2701 sleep/resume fails about 20% of times.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}EloConfig unwanted popup at system startup.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Support pCap touch screen 0xEEF-7200. \lang1033\fs24\par
+\pard\nowidctlpar\fi-360\li1440\par
+\pard\nowidctlpar\li720\lang9\ul\fs22 Release 4.0.2\lang1033\ulnone\fs24\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\lang9\fs20 Serial driver:  New calibration is not taking effect.\lang1033\fs24\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\lang9\fs20 Serial driver:  After reboot, previous calibration is not applied.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Serial driver:  Pre-install either legacy serial driver or multi-touch serial driver (not both).\lang1033\fs24\par
+\pard\nowidctlpar\li720\par
+\lang9\ul\fs22 Release 4.0.3\lang1033\ulnone\fs24\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\lang9\fs20 Correct the multi touch mode in Lumio/Optical monitor.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Added Windows 8 support.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Correct SmartSet timing issue.\lang1033\fs24\par
+\pard\nowidctlpar\li1080\par
+\pard\nowidctlpar\li720\lang9\ul\fs22 Release 4.5.0\lang1033\ulnone\fs24\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\lang9\fs21 Provide touch and video functions for IDS Suite. \lang1033\fs24\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\lang9\fs20 Provide option to limit number of touches to one touch set the value of \ldblquote EnableOneTouch\rdblquote  under section \ldblquote Setup Options\rdblquote  in EloOptions.ini. Users can use this feature to block multi-touch gestures. \lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Support 6-touch Optical controller.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Support new HID controller (PID 0x27).\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Bug fix: COACH-3 Calibration window not exiting at end of the calibration session.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Provide sample program \ldblquote EloDrawMultiMon.exe\rdblquote  utilizing new IOCTL and Elo API to demonstrate simultaneous drawing on multiple Elo touch screens.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}USB (0x26) better rejection for zero bezel frame touch.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Send user defined Smartset commands in EloOptions.ini when USB driver loads.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Updated Elo logo, icon and user license agreement.\lang1033\fs24\par
+\pard\nowidctlpar\li1080\par
+\pard\nowidctlpar\li720\sb100\sa100\lang9\ul Release 6.0.0\lang1033\ulnone\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\lang9\fs20 Support Windows XP (32bit with SP3).\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}New calibration approach (No longer need the HidCal utility. Original PreCal implementations removed).\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Auto mapping touch to display on Win7/8.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Provide options for selecting different touch mode.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Updated EloPrecal debugging/testing utility.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Reduced package size.\lang1033\fs24\par
+\pard\nowidctlpar\li1080\par
+\pard\nowidctlpar\li720\sb100\sa100\lang9\ul Release 6.1.0\lang1033\ulnone\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\lang9\fs20 Calibration with XY swapped/rotated.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}MS logo warning on XP during setup. \lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Reboot after installation/uninstallation is no longer required.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Calibration logging feature.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}6-Touch IR support.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Auto sizing bug fix (wrong increment cycle count).\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Enable controller's mouse mode on XP.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Auto mapping of touch-to-display for Windows 8 and Windows 8.1.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Alternative approach for calibration.\lang1033\fs24\par
+\pard\nowidctlpar\fi-360\li1440\par
+\pard\nowidctlpar\fi-360\li1080\lang9\ul Release 6.2.0\lang1033\ulnone\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\lang9\fs20 USB driver not loaded unless the cable if re-plugged or system is rebooted. \lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Provide user options (EloOptions.ini) to use driver calibration instead of controller calibration. \lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Correct the pCap firmware version shown in the property page. \lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Support both new and old firmware for Optical touch monitors. \lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Provide options to limit number of touches (please see Readme). \lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}IDS improvements:  slow response, incorrect initial touch status, incorrect power status report. \lang1033\fs24\par
+\pard\nowidctlpar\li1080\par
+\pard\nowidctlpar\fi-360\li1080\lang9\ul Release 6.2.1\lang1033\ulnone\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\lang9\fs20 Check the 2521 controller firmware version then apply onboard calibration if it's 6.2 or newer.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Need to retrieve controller firmware version from the iProduct field for certain controllers.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}IDS: set/get monitor power status using Elo VCP codes.\lang1033\fs24\par
+\pard\nowidctlpar\li1080\par
+\pard\nowidctlpar\fi-360\li1080\lang9\ul Release 6.3.0\lang1033\ulnone\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\lang9\fs20 Border touch warning for 2515-07 monitors.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Calibration of multiple monitors in spanned display mode.\lang1033\fs24\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\lang9\fs20 Bug fix where for certain touch monitors (IntelliTouch 2500S / S-Cap 5020), the user is continuously being prompted to calibrate their touch monitor(s) after reboot.\lang1033\fs24\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\lang9\fs20 Bug fix for not mapping touch to display after calibration is performed in Windows 8.1.\lang1033\fs24\par
+\fs20{\pntext\f1\'B7\tab}Bug fix for partially removing Elo files after user confirmed not to proceed with uninstallation.\fs24\par
+\pard\nowidctlpar\fi-360\li1080\par
+\lang9\ul Release 6.4.0\lang1033\ulnone\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\fs20 Mouse mode support on all platforms.\fs24\par
+\fs20{\pntext\f1\'B7\tab}Edge acceleration value changes after calibration.\fs24\par
+\fs20{\pntext\f1\'B7\tab}Lost touch in ESD test.\fs24\par
+\fs20{\pntext\f1\'B7\tab}Touch sensitivity options for 2701, 2521 and 2515-07.\fs24\par
+\fs20{\pntext\f1\'B7\tab}Touch visual feedback for calibration testing.\fs24\par
+\fs20{\pntext\f1\'B7\tab}Hide mouse curser (system wide).\fs24\par
+\fs20{\pntext\f1\'B7\tab}Option to enforce single-touch.\fs24\par
+\fs20{\pntext\f1\'B7\tab}EloDriverDefaults.exe (added 2 more parameters)\fs24\par
+\cf1\fs20{\pntext\f1\'B7\tab}Calibration issue on IDS monitors (resolution not reported correctly, touch targets off position).\cf0\fs24\par
+\cf1\fs20{\pntext\f1\'B7\tab}Support additional IntelliTouch Pro monitors.\cf0\fs24\par
+\cf1\fs20{\pntext\f1\'B7\tab}Adopt new product names IntelliTouch and IntelliTouch Pro.\cf0\fs24\par
+\cf1\fs20{\pntext\f1\'B7\tab}Elo API: Get touch point returns either raw or calibrated points.\cf0\fs24\par
+\cf1\fs20{\pntext\f1\'B7\tab}Missing EloService during silent installation.\cf0\fs24\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\cf1\fs20 EloConfig UI shows garbage text in some systems.\cf0\fs24\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\cf1\fs20 Calibration on spanned display with rotation.\cf0\fs24\par
+\cf1\fs20{\pntext\f1\'B7\tab}Avoid multi-instance of EloConfig.exe.\cf0\fs24\par
+\cf1\fs20{\pntext\f1\'B7\tab}UI Constraints in CommonSetting Dialog\cf0\fs24\par
+\pard\nowidctlpar\li1080\tx720\par
+\par
+\pard\nowidctlpar\li720\tx720\lang9\ul Release 6.4.1\lang1033\ulnone\par
+\pard\nowidctlpar\li1080\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx1080\lang9\fs20 User's choice for "Single Touch Mode" is not saved between reboots.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Touch count was incorrectly limited to 4 in some Optical monitors.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Set touch limit did not work correctly for certain pCap.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Beep settings and HidCursor did not retain the states between sessions.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Support more pCaps.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Improve double-click performance.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Right-click and hold to bring up context menu.\lang1033\fs24\par
+\pard\nowidctlpar\li1440\par
+\pard\nowidctlpar\li720\sa200\lang9\ul Release 6.4.2\lang1033\ulnone\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\lang9\fs20 Fix the occasional setup failure especially with some fresh.\lang1033\fs24\par
+\lang9\fs20{\pntext\f1\'B7\tab}Certain IR monitors lost touch after 3-point calibratio.\lang1033\fs24\par
+\pard\nowidctlpar\li1080\par
+\pard\nowidctlpar\fi-360\li1080\lang9\ul Release 6.4.3\lang1033\ulnone\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\fs20 Support 10-touch pCap (PID 0x212C).\fs24\par
+\fs20{\pntext\f1\'B7\tab}Support 10-touch IR (PID 0x13).\fs24\par
+\lang1030\fs20{\pntext\f1\'B7\tab}Bug fix for EloDriverDefaults.exe.\fs24\par
+\pard\nowidctlpar\li720\sa200\sl276\slmult1\par
+\pard\nowidctlpar\fi-360\li1080\lang9\ul Release 6.4.4 beta\lang1033\ulnone\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\fs20 Fix "EnableOneTouch" using EloSetup and EloOptions.ini.\fs24\par
+\fs20{\pntext\f1\'B7\tab}During setup, it takes too long before the license dialogbox shows up.\fs24\par
+\fs20{\pntext\f1\'B7\tab}EloDriverDefaults has not been fully tested for this beta release. \fs24\par
+\pard\nowidctlpar\li1800\tx720\par
+\par
+\pard\nowidctlpar\fi-360\li1080\lang9\ul Release 6.5.0 (04-13-2015 v6.5.0.23)\lang1033\ulnone\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\fs20 Configure Beep, Touch mode and Enforce single touch as per-device settings.\fs24\par
+\fs20{\pntext\f1\'B7\tab}Double-click settings (speed and size).\fs24\par
+\fs20{\pntext\f1\'B7\tab}Right-click button (in mouse mode only).\fs24\par
+\fs20{\pntext\f1\'B7\tab}Per-monitor touch property settings using EloOptions.ini and EloDriverDefaults. \fs24\par
+\fs20{\pntext\f1\'B7\tab}Support pCap PID 0x67.\fs24\par
+\fs20{\pntext\f1\'B7\tab}Setup supports more user defined settings under [Setup Options] in EloOptions.ini.\fs24\par
+\pard\nowidctlpar\li720\par
+\par
+\pard\nowidctlpar\fi-360\li1080\lang9\ul Release 6.5.0 b35 (04-29-2015)\lang1033\ulnone\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\tx720\fs20 Incorrect prompt for re-calibration with IR monitors.\par
+{\pntext\f1\'B7\tab}Fix calibration issue when IRAutoCalibration is enabled on system with IR and pCap.\par
+{\pntext\f1\'B7\tab}Connected serial touch devices not installed during silent installation.\par
+{\pntext\f1\'B7\tab}Installation on POSReady 2009 prompting for mouse drivers.\par
+\pard\nowidctlpar\li1440\tx720\fs24\par
+\par
+\pard\nowidctlpar\li720\tx720\ul Release 6.6.0 (08-06-2015)\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\ulnone\fs20 Custom touch-to-display mapping for pCap and IR (after install).\par
+{\pntext\f1\'B7\tab}Right-click button sometimes stuck with the "On" state.\par
+{\pntext\f1\'B7\tab}Spanned mode setup dialogbox shows up unexpected.\par
+{\pntext\f1\'B7\tab}Prompt for calibration when invoking the Right-click button when the monitor is calibrated.\par
+{\pntext\f1\'B7\tab}IR calibration data in EloOptions.ini not get applied during calibration.\par
+{\pntext\f1\'B7\tab}Motherboard beep on Win8.1.\par
+{\pntext\f1\'B7\tab}Settings defined under [Setup Options] in EloOptions.ini will apply to new devices.\par
+{\pntext\f1\'B7\tab}EloTouchZone shows blank dialog box with certain system locales.\par
+{\pntext\f1\'B7\tab}EloWritePRM bug fix.\par
+\pard\nowidctlpar\li720\tx720\ul\fs24\par
+Release 6.7.0  (10-02-2015)\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\ulnone\fs20 Supporting more pCaps.\par
+{\pntext\f1\'B7\tab}API bug fix: EnableTouch, Get/Set Max Touch.\par
+{\pntext\f1\'B7\tab}EloTouchZone show blank UI for certain system locales.\par
+\pard\nowidctlpar\li720\tx720\ul\fs24\par
+Release 6.8.0  (02-29-2016)\par
+\par
+\pard{\pntext\f1\'B7\tab}{\*\pn\pnlvlblt\pnf1\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\ulnone\fs20 Support new IntelliTouch controller (PID 0x28).\par
+{\pntext\f1\'B7\tab}Replaced PID\~0x214E with\~0x8A6E.\par
+{\pntext\f1\'B7\tab}Verify NVRam Cal data writing during calibration.\par
+{\pntext\f1\'B7\tab}Use 0x4E7/0x2410 to replace PIDs 0x9570 and 0x991C.\par
+{\pntext\f1\'B7\tab}Rotation for one-touch pCap.\par
+{\pntext\f1\'B7\tab}No longer prompt for calibration at end of Setup.\par
+{\pntext\f1\'B7\tab}AccuTouch issues: prompt calibration on reboot, failed to calibrate, FW version missing in 32 bit OS.\par
+{\pntext\f1\'B7\tab}Unexpected prompt for calibration on reboot when a calibrated monitor connect to a new system.\par
+{\pntext\f1\'B7\tab}Sometimes during calibration, overlapped dialog boxes were observed.\par
+{\pntext\f1\'B7\tab}Fix calibration failure on 2500U.\par
+{\pntext\f1\'B7\tab}On some systems, right-click context manual pops up when resumed from S3/S4 modes.\par
+{\pntext\f1\'B7\tab}Added ini option \b AutoInvokeCalibration\b0  to enable/disable auto invoking calibration.\par
+\pard\nowidctlpar\fs24\par
+\pard\nowidctlpar\sa200\sl276\slmult1\par
+\par
+}
+ 

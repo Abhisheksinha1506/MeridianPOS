@@ -1,0 +1,114 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<BuildSpecification version="30.10.1.87291">
+  <Repositories>
+    <Repository url="https://nuget.rdisoftware.com/nuget/" />
+  </Repositories>
+  <Items>
+    <Item package="NpSharp.Framework.Bundle" version="24.17.10.9898" targetFramework="Net40" type="Framework" />
+    <Item package="NpSharp.Plugin.SystemMonitor" version="24.17.10.9898" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.Configurator" version="24.17.10.9898" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.StationMapper" version="24.17.10.9898" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.DataRetention" version="24.17.10.9898" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.FileSync" version="24.14.1.8389" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.Np6Integrator" version="47.1.4.9075" targetFramework="Net40" type="Plugin">
+      <Extension package="NpSharp.Extension.Np6Integrator.Multichannel" version="26.1.2.7253" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.OperatorStatistics" version="24.0.4.15" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.Routing" version="33.0.3.7292" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.ProductsDb" version="33.0.4.7339" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.AutoBundling" version="24.0.6.73" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.StationMapper" version="24.17.10.9898" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.ProductOutage" version="5.0.8.145" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.TableLocatorRouting" version="3.0.5.33" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.Reports" version="5.1.0.506" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.Workflows" version="6.1.0.311" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.BusinessComponents" version="5.2.0.371" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.NP6Integrator.VatReport" version="3.0.0.80" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.NP6Integrator.ECommerceMParticleAnalytics" version="3.0.0.63" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.CRM" version="2.0.0.31" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.WebViewPosDb" version="6.1.0.967" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.WebView" version="6.1.0.967" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.POS" version="24.0.1.7714" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.NP6Integrator.CascadeRouting" version="25.0.1.6820" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.NP6Integrator.WebOrderingServer" version="24.0.1.6879" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.NP6Integrator.RestoFlash" version="24.0.0.31" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.ScreenDb" version="26.0.1.6810" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.HttpDrivers" version="27.0.6.6999" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.ECommerceAdobeAnalytics" version="4.0.4.159" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.OptimizedAutoEVM" version="4.0.1.79" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.ChinaCRM" version="2.0.0.27" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.CashRecycler" version="3.0.0.152" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.Kiosk" version="12.0.2.15272" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.Kiosk.Containers" version="12.0.2.4081" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Np6Integrator.DigitalOrderPublisher" version="1.0.0.35" targetFramework="Net40" />
+    </Item>
+    <Item package="NpSharp.Plugin.Np6ViewAdapter" version="26.2.1.7075" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.Multichannel" version="26.1.2.7253" targetFramework="Net40" type="Plugin">
+      <Extension package="NpSharp.Extension.Multichannel.Ecp" version="26.1.2.7253" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Multichannel.ThirdPartyOffersProvider" version="26.1.2.7253" targetFramework="Net40" />
+    </Item>
+    <Item package="NpSharp.Plugin.OrdersDb" version="26.2.0.6953" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.OffersClient" version="26.2.2.7829" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.PromotionEngine" version="30.1.0.7416" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.PromotionTool" version="26.0.3.6827" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.CheckoutCouponServer" version="24.0.2.6805" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.IdentifiedSalesUploader" version="26.2.1.6997" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.ProductsDb" version="33.0.4.7339" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.ProductOutage" version="5.0.8.145" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.CytGrillMonitor" version="32.0.1.7083" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.WebBrowser" version="25.0.6.6811" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Driver.HttpDrivers" version="27.0.6.6999" targetFramework="Net40" type="Driver" />
+    <Item package="NpSharp.Plugin.ECommerceGoogleAnalytics" version="24.0.4.6822" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.MobileOrdering" version="26.2.2.7595" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.TableLocator" version="25.0.6.6871" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Driver.TableLocatorHME" version="25.0.6.6871" targetFramework="Net40" type="Driver" />
+    <Item package="NpSharp.Driver.TableLocatorLRS" version="25.0.6.6871" targetFramework="Net40" type="Driver" />
+    <Item package="NpSharp.Plugin.OperatorStatistics" version="24.0.4.15" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.TableLocatorRouting" version="3.0.5.33" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.AutoBundling" version="24.0.6.73" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.Reports" version="5.1.0.506" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.CRM" version="2.0.0.31" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.ECommerceMParticleAnalytics" version="3.0.0.63" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.Workflows" version="7.0.1.320" targetFramework="Net40" type="Plugin">
+      <Extension package="NpSharp.Extension.Workflows.Global" version="6.1.0.311" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Workflows.CashRecycler" version="3.0.0.152" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Workflows.Kiosk" version="12.0.2.4830" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Workflows.KioskSharp.IDL" version="1.0.3.763" targetFramework="Net40" />
+    </Item>
+    <Item package="NpSharp.Plugin.BusinessComponents" version="5.2.0.371" targetFramework="Net40" type="Plugin">
+      <Extension package="NpSharp.Extension.BusinessComponents.Global" version="5.2.0.371" targetFramework="Net40" />
+    </Item>
+    <Item package="NpSharp.Plugin.Scanner" version="4.0.2.47" type="Plugin" targetFramework="Net40" />
+    <Item package="NpSharp.Plugin.Printer" version="26.0.0.6935" type="Plugin" targetFramework="Net40" />
+    <Item package="NpSharp.Plugin.WebView" version="6.1.0.967" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.POS" version="24.0.1.7714" type="Plugin" targetFramework="Net40" />
+    <Item package="NpSharp.Plugin.CascadeRouting" version="25.0.1.6820" type="Plugin" targetFramework="Net40" />
+    <Item package="NpSharp.Plugin.WebOrderingServer" version="24.0.1.6879" type="Plugin" targetFramework="Net40" />
+    <Item package="NpSharp.Plugin.RestoFlash" version="24.0.0.31" type="Plugin" targetFramework="Net40" />
+    <Item package="NpSharp.Plugin.ScreenDb" version="26.0.1.6810" type="Plugin" targetFramework="Net40" />
+    <Item package="NpSharp.Plugin.ECommerceAdobeAnalytics" version="4.0.4.209" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.OptimizedAutoEVM" version="4.0.1.79" type="Plugin" targetFramework="Net40" />
+    <Item package="NpSharp.Plugin.ChinaCRM" version="2.0.0.27" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Driver.CashRecyclerGlory" version="3.0.0.152" targetFramework="Net40" type="Driver" />
+    <Item package="NpSharp.Plugin.CashRecycler" version="3.0.0.152" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Library.Kiosk" version="12.0.2.413" targetFramework="Net40" type="Plugin" />
+    <Item package="NpSharp.Plugin.Kiosk" version="12.0.2.15272" type="Plugin" targetFramework="Net40">
+      <Extension package="NpSharp.Extension.Kiosk.UI" version="12.0.2.9049" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.Allergens" version="12.0.2.654" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.Analytics" version="12.0.2.1197" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.DayPart" version="12.0.2.367" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.Donation" version="12.0.2.484" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.Grill" version="12.0.2.1186" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.LoopMeal" version="12.0.2.2360" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.Nutrition" version="12.0.2.705" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.Ordering" version="12.0.2.3627" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.Pricing" version="12.0.2.721" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.Promotion" version="12.0.2.2869" targetFramework="Net40" />
+      <Extension package="NpSharp.Extension.Kiosk.WorkingHours" version="12.0.2.321" targetFramework="Net40" />
+    </Item>
+    <Item package="NpSharp.Plugin.DigitalOrderPublisher" version="1.0.0.35" targetFramework="Net40" type="Plugin">
+      <Extension package="NpSharp.Extension.DigitalOrderPublisher.NotificationFilter" version="1.0.0.35" targetFramework="Net40" />
+    </Item>
+    <Item package="NpSharp.Plugin.Np6WayCore" version="5.0.6.1341" type="Plugin" targetFramework="Net40" />
+    <Item package="NpSharp.Plugin.DYGateway" version="3.0.0.600" type="Plugin" targetFramework="Net40" />
+  </Items>
+</BuildSpecification>

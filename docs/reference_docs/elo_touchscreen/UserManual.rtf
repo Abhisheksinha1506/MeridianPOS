@@ -1,0 +1,441 @@
+{\rtf1\ansi\ansicpg1252\deff0\deflang1033\deflangfe2052{\fonttbl{\f0\fswiss\fprq2\fcharset0 Arial;}{\f1\froman\fprq2\fcharset0 Times New Roman;}{\f2\fswiss\fprq2\fcharset0 Calibri;}{\f3\fswiss\fprq2\fcharset0 Tahoma;}{\f4\fnil\fcharset2 Symbol;}}
+{\colortbl ;\red0\green0\blue0;\red0\green0\blue255;}
+{\*\generator Msftedit 5.41.21.2510;}\viewkind4\uc1\pard\nowidctlpar\qc\lang9\f0\fs24\par
+\b Elo Touch Solutions Multi-Touch Driver Package User Manual\par
+\pard\nowidctlpar\li2520\qc\b0\fs22\par
+\pard\nowidctlpar\qc Elo Touch Solutions\par
+1033 McCarthy Blvd\line Milpitas, CA 95035\par
+\pard\nowidctlpar\li2520\qc\par
+\pard\nowidctlpar\qc\b\fs24 Package Version:\b0   6.8.0\par
+\b Release Date:\b0   Feb 29, 2016\par
+\pard\nowidctlpar\qj\fs21\par
+\par
+\pard\nowidctlpar\fi-450\li450\qj\b\fs24 Supported OS:\par
+\pard\nowidctlpar\fi-450\li450\b0\fs21\tab Windows XP/ POSReady 2009\par
+\tab Windows 7/ POSReady 7\par
+\tab Windows 8 / 8.1\par
+\tab Windows Server 2012 / 2012 R2\par
+\tab Windows 10\par
+\pard\nowidctlpar\qj\par
+\pard\nowidctlpar\ri-1260\qj\b\fs24 Supported Touch Technologies:\b0\fs20  \par
+\pard\nowidctlpar\li450\ri-1260\fs21 iTouch (SAW)\par
+iTouch Plus (SAW)\par
+pCap\par
+Optical \par
+IntelliTouch (SAW)\par
+IntelliTouch Plus (SAW)\par
+AccuTouch\par
+CarrollTouch (IR)\par
+PulseTouch\f1\par
+\pard\nowidctlpar\par
+\pard\nowidctlpar\qj\b\f0\fs24 Supported Touch Controllers: \f1\par
+\pard\nowidctlpar\li450\b0\f0\fs21 iTouch Plus (dual touch): 2515-0 \f1\par
+\f0 IntelliTouch Plus (dual touch): 2510, 2515-7, 2520, 2521\f1\par
+\f0 AccuTouch (single touch): 2210, 2216, 2218 \f1\par
+\f0 IntelliTouch (single touch): 2310, 2500, 2700, 2701 \f1\par
+\f0 Carroll Touch IR (single touch): 4000, 4500 \f1\par
+\f0 Surface Capacitive (single touch): 5000, 5010, 5020\par
+Projected Capacitive (up to 10 touches).\par
+\pard\nowidctlpar\par
+\pard\nowidctlpar\qj\b\fs24 Supported Languages:\par
+\pard\nowidctlpar\li450\b0\fs21 Chinese Simplified\par
+Chinese Traditional\par
+English\par
+French\par
+German\par
+Italian\par
+Japanese\par
+Portuguese\par
+Spanish\par
+\pard\nowidctlpar\qj\par
+\b\fs24 1. Installation and removal instructions\par
+\b0\fs21\par
+\pard\nowidctlpar\li450 The user must be logged into an Administrator account to run the Elo Setup installer. \par
+\pard\nowidctlpar\qj\par
+\pard\nowidctlpar\li450\qj\b\fs22 1.1 Installation\par
+\pard\nowidctlpar\li420\qj\fs21\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170\b0 Double click on EloSetup.exe\par
+{\pntext\f4\'B7\tab}Accept the installation agreement and proceed with the installation process.\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170\sa5 Once installation is complete, both USB and APR drivers will be installed regardless if the devices are connected or not; but the serial driver will be installed only if the touch screen with serial (RS232) interface is connected at the time of installation.\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Before running EloSetup.exe, user can set certain touch properties using EloOptions.ini located in the setup packages' "Common" folder. Open EloOptions.ini, under section [Setup Options], edit entries below:\par
+\pard\nowidctlpar\li1170\par
+\pard{\pntext\f0 a.\tab}{\*\pn\pnlvlbody\pnf0\pnindent360\pnstart1\pnlcltr{\pntxta.}}
+\nowidctlpar\fi-360\li1530 ForceMouse\par
+{\pntext\f0 b.\tab}MaxTouch\par
+{\pntext\f0 c.\tab}MouseMode\par
+{\pntext\f0 d.\tab}BeepOptions\par
+{\pntext\f0 e.\tab}BeepDuration\par
+{\pntext\f0 f.\tab}BeepFrequency\par
+{\pntext\f0 g.\tab}IrUTR\par
+{\pntext\f0 h.\tab}IrAutoCalibration\par
+{\pntext\f0 i.\tab}CustomMapping_1PCap1IR\par
+{\pntext\f0 j.\tab}HardwareHandshaking\par
+\pard\nowidctlpar\li1530\par
+\pard\nowidctlpar\li720\sb100\sa100\lang1033 Below are summary of some common entries (please refer to the EloOptions.ini for the complete detailed descriptions of all entries)\par
+\pard\nowidctlpar\fi720\sb100\sa100\b ForceMouse\b0  (0|1):\par
+\pard\nowidctlpar\li720\sb100\sa100 On Windows 7 or newer, user can change touch monitors from multi-touch (digitizer) mode to mouse mode by setting "ForceMouse" to 1 before running EloSetup.\par
+On Windows XP (or POSReady 2009), Elo multi-touch package will be installed in mouse mode to force the touch device to behave like a mouse pointer device regardless the value of ForceMouse.\lang9  \par
+\par
+\pard\nowidctlpar\li715\ri54\sa189\sl276\slmult1\lang1033\b MaxTouch: \par
+\b0 Enforces max number of touches (in digitizer mode) that the touch device supports.\b\f2\fs22\par
+\f0\fs21 MouseMode:\par
+\b0 Configure touch behavior, i.e. click on touch, click on release or mouse emulation.\par
+\b BeepOptions:\par
+\b0 Configure beep-on-touch to come from external speaker, motherboard beeper and/or IR monitor beeper.\par
+\b BeepDuration:\par
+\b0 Duration of beep tone in milliseconds.\par
+\b BeepFrequency:\par
+\b0 Frequency of beep tone to influence pitch.\par
+\pard\nowidctlpar\fi720\sb100\sa100\b IrAutoCalibration\b0  (0|1)\par
+\pard\nowidctlpar\li720\sb100\sa100 User can simplify the IR calibration process by setting the \b IRAutoCalibration\b0  to 1 under section \b [Setup Options]\b0  in EloOptions.ini. For this to work, correct calibration values must be existing in the EloOptions.ini. At the end of setup, user will be prompted with one-touch calibration to identify each IR monitor(s) and load the corresponding calibration parameters (based on the size and interface type of the IR monitor). \par
+The existing IR calibration values in EloOptions.ini in the installation package are place holders and are for reference only; user needs to set the correct calibration values in the EloOptions.ini first before enabling \b IRAutoCalibration \b0 (set it to 1) and running EloSetup.\par
+Mouse mode and beep settings under [Setup Options] section in EloOptions.ini will be applied to new touch devices.\par
+For detailed information about these ini entries, please refer to EloOptions.ini, there are detailed descriptions for each section and its entries.\par
+\lang9 Once installation is complete, both USB and APR drivers will be installed regardless if the devices are connected or not; but the serial driver will be installed only if the touch screen with serial (RS232) interface is connected at the time of installation.\par
+\par
+\pard\nowidctlpar\fi720\lang1033\b CustomMapping_1PCap1IR\b0 (0|1)\b\par
+\pard\nowidctlpar\cf1\b0\f3\fs24\~\par
+\pard\nowidctlpar\li720\cf0\lang9\f0\fs21 This is a custom flag for specific type of pCap (pCap with specific system BIOS product name) and IR (pre-calibration data is available in EloOptions.ini) only. When this flag is on for system with a pCap and an IR,\~touch on the pCap\~will be mapped to the primary display and the touch on the IR\~will be mapped to the non-primary display. The\~default value is 1.\cf1\lang1033\f3\fs24\~\par
+\par
+\pard\nowidctlpar\fi720\cf0\b\f0\fs21 HardwareHandshaking\b0 (0|1)\b\par
+\pard\nowidctlpar\cf1\b0\f3\fs24\~\par
+\pard\nowidctlpar\li720\cf0\lang9\f0\fs21 If a serial RS-232 touch device requires hardware handshaking, this flag should be turned on (set the value to 1). The\~default value is 0.\par
+\pard\nowidctlpar\li720\sb100\sa100\lang1033\par
+\pard\nowidctlpar\li450\qj\lang9\b\fs22 1.2\b0  \b Uninstallation\b0\par
+\pard\nowidctlpar\li420\qj\fs21\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Launch the Control Panel and choose Add and Remove Programs (Programs and Features in Windows 7 or newer).\par
+{\pntext\f4\'B7\tab}Select to remove \ldblquote Elo Touch Solutions 6.6.0.x\rdblquote .\par
+\pard\nowidctlpar\qj\par
+\pard\nowidctlpar\li450\qj\b\fs22 1.3 Silent Installation\par
+\pard\nowidctlpar\li420\qj\b0\fs21\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Open the command line shell as an administrator and go to the root of the installation package (where EloSetup.exe is located).\par
+{\pntext\f4\'B7\tab}Type: \ldblquote EloSetup.exe /s\rdblquote\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlcont\pnf4\pnindent0{\pntxtb\'B7}}\nowidctlpar\li450\qj\b\fs22\par
+{\pntext\f4\'B7\tab}1.4 Silent Uninstallation\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlcont\pnf4\pnindent0{\pntxtb\'B7}}\nowidctlpar\li420\qj\b0\fs21\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Open the command line shell as an Administrator and go to the root of the installation path (i.e., C:\\Program Files\\Elo Touch Solutions\\...).\par
+\lang1043{\pntext\f4\'B7\tab}Input \ldblquote EloX.exe /s /u\rdblquote\par
+\lang9{\pntext\f4\'B7\tab}Exit the command line window.\par
+\pard\nowidctlpar\li810\par
+\pard\nowidctlpar\li420\qj\b\fs22 1.5 Silent Installation\b0\fs21\par
+\par
+\tab To create a log during installation, use the following command line option: EloSetup /log\par
+\tab\par
+\pard\nowidctlpar\sb100\sa100\tab The log file's nameis in the format of \b EloSetup_yyyy_mm_dd.log \b0 and is located under "\fs20 C:\\ProgramData\\Elo \tab Touch Solutions\\" \b o\b0\fs21 n Windows 7 or newer systems. The user will need to enable hidden files and folders to view the \tab log. On Windows XP, the log file is located "\lang1033\fs20 C:\\Documents and Settings\\All Users\\Application Data\\".\par
+\lang9\fs21\par
+\pard\nowidctlpar\qj\b\fs24 2. Setup options\par
+\fs21\par
+\pard\nowidctlpar\li450\qj\fs22 2.1 To show setup option, type \ldblquote EloSetup /?\rdblquote  in command line.\par
+\pard\nowidctlpar\li420\qj\b0\fs21\par
+\pard\nowidctlpar\li450\qj\b\fs22 2.2 Setup for Single-touch:\par
+\pard\nowidctlpar\li840\qj\b0\fs21\par
+\pard\nowidctlpar\li810 If single-touch is preferred, follow the steps below:\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1620 Locate the Elo driver installation package.\par
+{\pntext\f4\'B7\tab}Locate and open the \ldblquote Common\rdblquote  folder in the package.\par
+{\pntext\f4\'B7\tab}Locate and open the EloOptions.ini file.\par
+{\pntext\f4\'B7\tab}Change the \ldblquote MaxTouch\rdblquote  value from 0 to 1, and save the file.\par
+{\pntext\f4\'B7\tab}Run EloSetup.exe\par
+\pard\nowidctlpar\li420\par
+\pard\nowidctlpar\li810 Note: All multi-touch functions will be disabled in this scenario. This change in EloOptions.ini must be done before installing the Elo driver package.\par
+\pard\nowidctlpar\li450\par
+\pard\nowidctlpar\li450\qj\b\fs22 2.3 Setup for Maximum Touch:\par
+\pard\nowidctlpar\li840\qj\b0\fs21\par
+\pard\nowidctlpar\li810 To set the number of touches, follow the steps below:\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1620 Locate the Elo driver installation package.\par
+{\pntext\f4\'B7\tab}Locate and open the \ldblquote Common\rdblquote  folder in the package.\par
+{\pntext\f4\'B7\tab}Locate and open the EloOptions.ini file.\par
+{\pntext\f4\'B7\tab}Change the \ldblquote MaxTouch\rdblquote  value from 1 to 10 under \b [Device Default]\b0  section, and save the file.\par
+{\pntext\f4\'B7\tab}Run EloSetup.exe\par
+\pard\nowidctlpar\qj\b\par
+\fs24\par
+3. Configuration Program: EloConfig.exe\par
+\fs21\par
+\pard\nowidctlpar\b0 This is the configuration tool for the Elo Multi-Touch drivers. The setup program will launch the tool at the end of the installation. This program will be running in the background and will launch when the user starts it from the Window\rquote s Control Panel, or manually execute it from the desktop icon.\f2\par
+\pard\nowidctlpar\qj\par
+\pard\nowidctlpar\qc\f0\fs20\par
+\pard\nowidctlpar\li420\fs21\par
+\pard\nowidctlpar The following is a description of each of the buttons located in the Elo Touch Screen Configuration application:\par
+\par
+\pard\nowidctlpar\li450\qj\b\fs22 3.1 Restart Windows Touch Service\par
+\pard\nowidctlpar\li450\par
+\b0\fs21 Select this option to restart Windows Touch Service in case no touch is reported. Applicable on Windows 7 only regardless of service packs.\par
+\pard\nowidctlpar\li450\qj\par
+\b\fs22 3.2 Calibrate Touch Screens\par
+\b0\fs21\par
+\pard\nowidctlpar\li450 This feature serves two functions:\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-270\li990 Map your monitor using Microsoft\rquote s monitor mapping utility\par
+{\pntext\f4\'B7\tab}Calibrate your Elo touch screen(s) using Elo\rquote s calibration tool.\par
+\pard\nowidctlpar\li450\qj\par
+\pard\nowidctlpar\li720\qj\b\fs22 3.2.1 Three-point Calibration\par
+\pard\nowidctlpar\li450\qj\b0\fs21\par
+\pard\nowidctlpar\li720 The Microsoft monitor mapping utility enables users on Windows 7 and Windows 8/8.1 systems to map touch input to the correct touch monitor.\par
+\pard\nowidctlpar\li450\qj\par
+\pard\nowidctlpar\li720 The Elo calibration tool is used to calibrate touch recognition on supported Elo touch screen monitors. After touching all 3 targets, the screen will show "Accept" and "Retry" buttons. The user can then test the calibration accuracy before selecting either \ldblquote Accept\rdblquote  (saving calibration data) or \ldblquote Retry\rdblquote  (re-doing the 3-point calibration).\par
+\pard\nowidctlpar\par
+\pard\nowidctlpar\li720 Note: Some advanced settings under \ldblquote Touch Screen Properties\rdblquote  will not be configured until the touch screen has been calibrated.\par
+\pard\nowidctlpar\li450\par
+\pard\nowidctlpar\li720\sa5 Users may also start the calibration tool from the command line by typing "EloConfig.exe /align" from the "Elo Touch Solutions" directory located under "Program Files."  \par
+\pard\nowidctlpar\qj\fs20\par
+\pard\nowidctlpar\li720\qj\b\fs22 3.2.2 One-touch Calibration\par
+\pard\nowidctlpar\li450\qj\par
+\pard\nowidctlpar\li720\sb100\sa100\lang1033\b0\fs21 PulseTouch and pCap touch monitors usually do not need to be calibrated. But if a system has multiple display monitors connected, the user will need to run the calibration to map touch to display; in this case the user needs to touch only one target during the calibration process.\par
+\pard\nowidctlpar\li450\lang9\par
+\pard\nowidctlpar\li450\qj\b\fs22 3.3 Touch Screen Properties\par
+\pard\nowidctlpar\qj\b0\f2\fs21\par
+\pard\nowidctlpar\li720\f0 Launching \ldblquote Touch Screen Properties\rdblquote  will display various properties of each connected (and supported) Elo touch screen such as Monitor Resolution, Controller Serial Number, Controller Firmware Version, etc.  In addition to this information, users will be given the ability to \ldblquote Disable Touch\rdblquote  and \ldblquote Restore default calibration\rdblquote . In addition, touch monitors with the 2701 controller and selected firmware revisions of the 2521 and 2515-07 controllers will support the ability to \ldblquote Enhance touch sensitivity.\rdblquote  Note for this setting to take into effect (this includes enabling or disabling the setting); the user must allow two to three minutes. For immediate result, the user can just power cycle the monitor. \par
+\pard\nowidctlpar\li450\par
+\pard\nowidctlpar\fi270\li450 User can perform following actions within this property page:\par
+\pard\nowidctlpar\li450\qj\par
+\pard\nowidctlpar\li720\qj\b 3.3.1 Cursor Edge Acceleration (CEA)\par
+\par
+\pard\nowidctlpar\li720\tx720\b0 The Cursor Edge Acceleration tool is used to increase sensitivity along the edges of the touch screen. This option allows users to access areas of the screen that would otherwise be limited by the frame of the monitor. Note that CEA may not be configured until the monitor has been calibrated.\par
+\pard\nowidctlpar\b\par
+\pard\nowidctlpar\li720\b0 To enable CEA, click on the "Select Default" button and specify the desired parameters. The position of CEA may be manipulated for all edges at once by means of the \ldblquote Increase/Decrease CEA Area\rdblquote  buttons, or individually by means of the arrows along each edge. Additionally, CEA for particular edges may be disabled by unchecking their respective box.\par
+\pard\nowidctlpar\li810\par
+\pard\nowidctlpar\li720 The user will also be given the option to select between CEA speed settings (slow, medium, and fast).\par
+\pard\nowidctlpar\li810\par
+\pard\nowidctlpar\li720 The user must click \ldblquote Apply\rdblquote  before closing/exiting out of the utility for any changes to take effect. To disable CEA, click on the \ldblquote Turn off CEA\rdblquote  button.\par
+\pard\nowidctlpar\li810\qj\par
+\pard\nowidctlpar\li720\qj\b 3.3.2 Identify Monitor\b0\par
+\pard\nowidctlpar\li810\qj\par
+\pard\nowidctlpar\li720\qj This function will flash the number of the monitor on the screen/display. This is primarily used when there are multiple monitors connected to the system.  Note that this utility will not function until the monitor has been calibrated.\par
+\pard\nowidctlpar\qj\par
+\pard\nowidctlpar\li720\qj\b 3.3.3 Re-Align/Align\par
+\b0\par
+\pard\nowidctlpar\li720 Use this option to recalibrate the selected monitor. If the monitor has not been calibrated, the button will be labeled \ldblquote Align\rdblquote  instead of \ldblquote Re-Align\rdblquote .\par
+\pard\nowidctlpar\li720\qj\par
+\pard\nowidctlpar\li720\cf1\b 3.3.4 PulseTouch Preference\par
+\b0\fs20\par
+\fs21 This option will only be available and visible when a supported PulseTouch monitor is connected to the system and its PulseTouch tab is selected. Clicking on the PulseTouch button will launch the PulseTouch preferences window allowing the user to select four unique usage types: Point of Sale, Signature, Gaming, and General. \par
+Note that Apply must be selected prior to exiting the preferences window before any changes are applied.\par
+\fs20\par
+\b\fs21 3.3.5 Single-touch mode\par
+\par
+\b0\fs20 When Single-touch mode checkbox is checked, single-touch will be enforced for this device. When this checkbox is unchecked, action below will be taken:\par
+\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent0{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440 If the touch monitor is not yet calibrated: device's touch capacity will be set to the corresponding value as specified by MaxTouch under EloOptions.ini's \b [Setup Options]\b0  section;\par
+\fs21{\pntext\f4\'B7\tab}If the touch monitor is calibrated: device's touch capacity will be set to the corresponding value as specified by MaxTouch in per-monitor section; if the per-monitor section or MaxTouch entry does not exist in EloOptions.ini, then MaxTouch specified under \b [Setup Options]\b0  will be used if the entry exists \lang1033 (otherwise set to device's max capacity \b MaxTouch\b0  = 0).\lang9\par
+\pard\nowidctlpar\li420\b\fs20\par
+\pard\nowidctlpar\li720\sb100\sa100\cf0\fs21 3.3.6 Alternative calibration approach \par
+\b0 By default, calibration is carried out by the controller (if onboard calibration is supported). But the user might have special case that need to bypass controller onboard calibration and use driver calibration. In this case, the user needs to configure an option in EloOptions.ini file. Under the section [Calibration], change the value "DriverCalibration" to 1. User does not need to reinstall the package for this change to take effect.\par
+\par
+\pard\nowidctlpar\li720\qj\b 3.3.7 Beep on Touch\b0\par
+\pard\nowidctlpar\li810\par
+\pard\nowidctlpar\li720\ldblquote Beep on Touch\rdblquote  is a setting in which a \ldblquote beep\rdblquote  sound is generated on contact with the monitor.  The user will have the option to enable or disable each of the following settings independently:\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440 External Speaker\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlcont\pnf4\pnindent0{\pntxtb\'B7}}\nowidctlpar\li1440 Plays a beep through an external speaker. If user enables the \ldblquote Use custom sound file\rdblquote  option, he/she will be given the option to choose a personal *.wav file to be played instead of the beep.\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440 Motherboard Beeper\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlcont\pnf4\pnindent0{\pntxtb\'B7}}\nowidctlpar\li1440 Plays a beep through the internal motherboard speaker. With this option selected, the user will be given the option to modify the beep\rquote s \ldblquote Tone\rdblquote  and \ldblquote Duration\rdblquote  through two independent separate slider bars.\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlcont\pnf4\pnindent0{\pntxtb\'B7}}\nowidctlpar\qj\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlcont\pnf4\pnindent0{\pntxtb\'B7}}\nowidctlpar\li720\qj\b 3.3.8 Touch Mode\b0\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlcont\pnf4\pnindent0{\pntxtb\'B7}}\nowidctlpar\li810\qj\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlcont\pnf4\pnindent0{\pntxtb\'B7}}\nowidctlpar\li720 The \ldblquote Touch Mode\rdblquote  setting has three options:\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1440\ldblquote Click on touch\rdblquote  expresses that the \ldblquote click\rdblquote  will be initiated on contact with the monitor.\par
+{\pntext\f4\'B7\tab}\ldblquote Click on release\rdblquote  expresses that the \ldblquote click\rdblquote  will be initiated upon the release of contact with the monitor.\par
+{\pntext\f4\'B7\tab}\ldblquote Mouse emulation\rdblquote  expresses that a \ldblquote click\rdblquote  will initiated only upon tapping the monitor, and allows for dragging the cursor and/or objects across the screen, similar to that of a mouse.\par
+\pard\nowidctlpar\qj\par
+\pard\nowidctlpar\li720\qj\b 3.3.9 Single Touch Mode\par
+\pard\nowidctlpar\li810\qj\b0\par
+\pard\nowidctlpar\li720 The \ldblquote Single Touch Mode\rdblquote  setting allows the user to toggle between multi-touch and single-touch on multi-touch capable monitors. This is a global setting meaning that all supported touch monitors connected to the system will be limited to single-touch if the setting is enabled.\par
+\pard\nowidctlpar\li810\par
+\pard\nowidctlpar\li450\qj\b\fs22 3.4 Common Settings\b0  \par
+\fs21\par
+Configure shared touch screen settings such as hiding the Arrow Mouse pointer, Spanned display mode and Double Click Settings.\par
+\pard\nowidctlpar\li810\qj\fs20\par
+\pard\nowidctlpar\li720\qj\b\fs21 3.4.1 Spanned display mode\par
+\pard\nowidctlpar\li810\qj\b0\fs20\par
+\pard\nowidctlpar\li720\fs21 The \ldblquote Spanned display mode\rdblquote  option is only available when a single \ldblquote spanned\rdblquote  monitor is detected on the system. If the system is not configured in \ldblquote spanned\rdblquote  mode, this option will be grayed out. \par
+\pard\nowidctlpar\li810\qc\fs20\par
+\pard\nowidctlpar\li810\par
+\pard\nowidctlpar\li720\fs21 Enabling the \ldblquote Spanned display mode\rdblquote  option followed by clicking the \ldblquote Calibrate Touch Screens\rdblquote  button in the main EloConfig page will display a configuration window asking you to provide the number of rows, columns, and monitor orientation in the spanned setup. After this information has been entered, click the OK button and you will be able to calibrate each supported touch monitor in the setup. Note that in order to be able to calibrate your monitors in the spanned set up; all monitors need to be set up in the same orientation.\par
+\pard\nowidctlpar\li810\par
+\pard\nowidctlpar\li720\qj\b 3.4.2 Hide Arrow Mode Pointer\b0\par
+\pard\nowidctlpar\li810\qj\par
+\pard\nowidctlpar\li720\qj This feature allows the user to turn on/off the standard mouse cursor.\par
+\par
+\b 3.4.3 Double-click Settings\b0\par
+\par
+The double-click area represented by the square with a folder image defines the maximum area a double-click is recognized. If two clicks are not within this area it will not be considered as a valid double-clicks. The user can change the size of the area to make double-click easier to be registered by the system. The bigger the area the easier a double-click gets recognized by the system.\par
+\par
+The user can also set the maximum time interval between the two clicks. \par
+\par
+\pard\nowidctlpar\li720\sa5\cf1 User can verify if the double-click setting works by performing a double-click on the image and checking for the folder open/close status.\par
+\pard\nowidctlpar\li810\par
+\pard\nowidctlpar\qj\cf0\par
+\pard\nowidctlpar\li450\qj\b\fs22 3.5 Define Touch Zones\par
+\fs21\par
+\pard\nowidctlpar\li450\b0 This utility allows the user to define certain areas, or \ldblquote touch zones\rdblquote , on the display, where touch is either enabled or disabled. The user can define a maximum of 64 zones for a single touch screen.\par
+\pard\nowidctlpar   \par
+\pard\nowidctlpar\li450\qj\par
+\pard\nowidctlpar\li450 To define a touch zone:\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Click the \ldblquote Define Touch Zones\rdblquote  button. Two dialog boxes will be brought up:\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1530 The dialog box titled \ldblquote EloTouchZones\rdblquote  provides options for setting a touch zone and allows users to delete existing touch zones.\par
+{\pntext\f4\'B7\tab}The other dialog box, which does not have a title bar, will be used to define a new touch zone.\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Users can drag this second box to any touch screen and adjust its size and position.\par
+{\pntext\f4\'B7\tab}It may be specified in the \ldblquote EloTouchZones\rdblquote  dialog box whether touch will be enabled \ldblquote inside\rdblquote  or \ldblquote outside\rdblquote  the zone. If the user chooses to have touch enabled \ldblquote inside zone\rdblquote , touch will only work within each defined touch zone. Touch will be disabled outside of all touch zones.\par
+{\pntext\f4\'B7\tab}To save the zone, click \ldblquote Save Zone\rdblquote  from the \ldblquote EloTouchZones\rdblquote  dialog box.\f2\fs22    \f0\fs21\par
+\pard\nowidctlpar\li450\qj\par
+\pard\nowidctlpar\li450 To test the touch zone(s):\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Click the \ldblquote Test All Zones\rdblquote  button in the \ldblquote EloTouchZones\rdblquote  dialog box. This will test all defined zones with the current changes.\par
+{\pntext\f4\'B7\tab}Test mode will last 15 seconds. During the 15 second period, the \ldblquote EloTouchZones\rdblquote  dialog box will be disabled and will not respond to any user input. \par
+{\pntext\f4\'B7\tab}After the 15 seconds, test mode will exit and the user can continue to define new zones or remove existing zones.\par
+\pard\nowidctlpar\li450\par
+To define additional zones:\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Drag the second box with no title bar to a new position on the desired display and adjust it to a desired size.\par
+{\pntext\f4\'B7\tab}Click \ldblquote Save Zone\rdblquote  on the \ldblquote EloTouchZones\rdblquote  dialog box.\par
+{\pntext\f4\'B7\tab}Any previously defined touch zone will be shown as a flashing, dashed rectangle.\par
+\pard\nowidctlpar\li450\par
+To delete an existing zone:\par
+\pard\nowidctlpar\fi-360\li1200 (1)\tab To remove a single zone, drag the second box with no title bar to the desired display, click the \ldblquote Selected Zone\rdblquote  radio button in the \ldblquote Remove Zones\rdblquote  group.  Select the number of the unwanted zone in the list box, then click \ldblquote Remove\rdblquote .\par
+(2)\tab To remove all zones and allow touch to be enabled on the entire desktop, select the \ldblquote All Zones\rdblquote  radio button. Then, click the \ldblquote Remove\rdblquote  button. \par
+\pard\nowidctlpar\li450\par
+\pard\nowidctlpar\li450\qj\b\fs22 3.6 About\par
+\pard\nowidctlpar\li450\fs21\par
+\b0 The \ldblquote About\rdblquote  box provides the driver version, build time, Elo touch screen information, and copyright information. In addition, the \ldblquote About\rdblquote  box also provides links to Elo\rquote s Online Support page, where users can get support and information on Elo\rquote s products, and a \ldblquote User Manual\rdblquote  document, which serves as both a readme and a user guide for this application.\par
+\par
+\pard\nowidctlpar\li450\qj\b\par
+\pard\nowidctlpar\qj\fs24 4. Instructions for Windows 7 Embedded \par
+\pard\nowidctlpar\qj\tx916\tx1832\tx2748\tx3664\tx4580\tx5496\tx6412\tx7328\tx8244\tx9160\tx10076\tx10992\tx11908\tx12824\tx13740\tx14656\par
+\b0\fs21 Note: This section is for reference purposes, the actual Elo driver package name may be different.\par
+\par
+\pard\nowidctlpar\sb100\sa100 The following notes are intended as a guide for enabling multi-touch functionality with Windows 7 Embedded.\par
+\pard\nowidctlpar\li360\sb100\sa100\b\fs20 4.\fs21 1\b0  Use Tap.exe to generate a PMQ file including all hardware information of the target system.\par
+\b 4.2\b0  Start ICE (Image Configuration Editor), create an ANSWER file, and import the PMQ file.\par
+\b 4.3\b0  Add the following components from \ldblquote Distribution Share\rdblquote  to the ANSWER file:\par
+\pard\nowidctlpar\fi-360\li1080 a)\tab\\FeaturePack\\Application Support\\COM OLE Application Support\par
+b)\tab\\FeaturePack\\Devices and Printers\\Device Framework\par
+c)\tab\\FeaturePack\\User Interface\\Tablet PC Support\par
+\pard\nowidctlpar\li360\sb100\sa100\b 4.4\b0  From the menu of ICE, select [Validate] -> [Add Required Packages], or resolve the dependencies manually.\par
+\b 4.5\b0  There are different ways to install the Elo Multi-Touch driver for Windows 7. The easiest way to do it is as follows:\par
+\pard\fi-360\li1080 a)\tab Download the latest Windows 7 driver version from \cf2\ul\b{\field{\*\fldinst{HYPERLINK "../Users/david.to/Desktop/EloMultiTouch_6.6.0_build14_WHQL/Common/redir.aspx?C=rVwhwNKzgEmLsO2qMMzFtlj8_cqVr9AIA0o43yTI7OXD3a1_yNrYM8mY3kCBNKU9PWUaTCAAIh4.&URL=http%3a%2f%2fwww.elotouch.com%2fsupport%2f%2520downloads"}}{\fldrslt{http://www.elotouch.com/support/ downloads}}}\cf0\ulnone\b0\f0\fs21 , and unzip it to a folder (for example: \\EloMultiTouch_6.6.0\\ if version 6.6.0 was downloaded). The following steps assume a folder called \\EloMultiTouch_6.6.0\\ was created.\par
+b)\tab Copy \\EloMultiTouch_6.6.0\\ to \ldblquote $OEM$ Folders\rdblquote  in \ldblquote Distribution Share\rdblquote  by creating the following structure on the file system (\\$OEM$\\$1\\ means the root directory on target system):\par
+c)\tab\\DS\\$OEM$ Folders\\TeTouch\\$OEM$\\$1\\EloMultiTouch_6.6.0\\\par
+d)\tab Now go back to ICE. \ldblquote TeTouch\rdblquote  will show up under \ldblquote $OEM$ Folders\rdblquote  in \ldblquote Distribution Share\rdblquote . Right-click \ldblquote TeTouch\rdblquote  and select \ldblquote Insert Oem Folders Path\rdblquote .\par
+e)\tab From the menu of ICE, select [Insert] -> [Synchronous Command] -> [Pass 4 specialize\'85].\par
+f)\tab Enter the following command (/s means silent install).\par
+\pard\nowidctlpar\li1080 C:\\EloMultiTouch_6.6.0\\EloSetup.exe /s\par
+or\par
+\lang1046 C:\\EloMultiTouch_6.6.0\\EloSetup.exe /s\par
+\pard\nowidctlpar\fi-360\li1080\lang9 g)\tab From the menu of ICE, select [Tools] -> [Create Media] -> [Create IBW image From Answer File]. Select a bootable USB drive as the target folder for the image. Click [OK].\par
+h)\tab Boot up the system with this USB drive, and follow the steps of IBW (Image Builder Wizard). After the first reboot, unplug this USB \b driver\b0  or change the BIOS Boot setting to boot up from the target system.\par
+\pard\nowidctlpar\fi-360\li720\par
+\fs20\par
+\pard\nowidctlpar\qj\b\fs24 5. Touch configuration utility: EloDriverDefaults.exe\par
+\par
+\pard\nowidctlpar\sb100\sa100\lang1033\b0\fs21 EloDriverDefaults is a console utility to be used by administrators to enforce certain touch properties for Elo touch monitors. This tool must be used after Elo touch package has been installed. The utility will read EloOptions.ini as its input. To open the EloOptions.ini for editing, the user must run Notepad as admin and then open the EloOptions.ini located in the installation folder, namely C:\\Program Files\\Elo Touch Systems\\EloOptions.ini.\par
+\pard\nowidctlpar\li360\sb100\sa100\b\fs20 5.1 \fs22 Purpose of the tool\par
+\pard\nowidctlpar\sb100\sa100\b0\fs21 When new touch monitors are connected to a system, they can start functioning with certain default properties as defined under section name \b [Device Default\b0 ] in EloOptions.ini.\par
+\pard\nowidctlpar\li360\sb100\sa100\b\fs20 5.2 \fs22 Supported touch properties\par
+\pard\nowidctlpar\li720\sb100\fs20 5.2.1\b0  \b\fs22 Beep options: \par
+\b0\fs21 User can specify sound source of beep (touch alert) or no sound at all:\par
+Beep off (0)\par
+Beep from motherboard beeper (1)\par
+Beep from external speaker (2)\par
+Beep from both beeper and speaker (3)\par
+\pard\nowidctlpar\sb100\fs20\par
+\pard\nowidctlpar\fi360\li360\sb100\sa100\b 5.2.2\b0  \b\fs22 Touch modes:\b0\fs20\par
+User can specify the touch action to be interpreted by the system as a mouse click:\par
+\pard\nowidctlpar\fi360\li360\sb100 Click on touch (0)\par
+Click on release (1)\par
+Mouse emulation (6)\par
+\pard\nowidctlpar\sb100\sa100\b\tab\par
+\pard\nowidctlpar\fi720\sb100\sa100 5.2.3\b0  \b\fs22 Enforce single touch (0|1)\par
+\pard\nowidctlpar\li720\sb100\sa100\b0\fs21 This option is for Windows 7 or newer systems. User can choose to enforce single touch on touch monitors capable of multi-touches.\par
+In EloOptions.ini, the above properties might looks like this\par
+\pard\nowidctlpar\li720\sb100\b [Device Default]\par
+\pard\nowidctlpar\li720\sb100\sa100\b0 MaxTouch = 0\par
+MouseMode = 6\par
+ExternalSpeaker = 1\par
+MotherboardBeeper = 0\par
+IRMonitorBeeper = 0\par
+BeepDration = 100\par
+BeepFrequency = 800\par
+EnableTouch = 1\par
+EdgeAcceelerartion = 2, 2, 2, 2, 2\tab\par
+Please note: value of MaxTouch is ignored if ForceMouse under [Setup Options] is 1; and touch limit is not enforced if MaxTouch is 0.\par
+\pard\nowidctlpar\li360\sb100\sa100\b\fs22 5.3 Command line options\b0\par
+\pard\nowidctlpar\li720\sb100\sa100\b\fs21 5.3.1  -s \b0 Silent mode, the console box (cmd.exe) will not be shown.\par
+\b 5.3.2  -v \b0 Verbose mode, the console box shows running status.\par
+\b\fs20 5.3.3  -l \b0 Text log file will be generated. The log will be located under C:\\ProgramData\\. User needs to set Folder Options to enable the "Show hidden files, folders and drives".\par
+\b\fs21 5.3.4  -h \b0 Show help on all command options.\par
+\b 5.3.5  -r\b0  EloDriverDefaults reads settings from the first touch device (screen index 0) and writes into EloOptions.ini. User can use this command line option to populate device global parameters in EloOptions.ini from existing touch device settings.\par
+\b 5.3.6  -w\b0  EloDriverDefaults reads settings from EloOptions.ini and write them into Elo driver defaults storage location in system registry:\par
+HKLM\\System\\CurrentControlSet\\Services\\EloTouchscreen.\par
+Then EloDriverDefaults will apply the settings to each of the touch devices connected to the system.\par
+User can use this option to store driver defaults in systems registry so that when new device is connected to the system, these default parameters will take effect for the device.\par
+\b 5.3.7  -m\b0  Apply per-monitor settings as defined in EloOptions.ini. Each monitor has a section in the format [Monitor1], [Monitor2]... For details please see section below: \b 5.5 Per-monitor settings\b0 .\par
+\b 5.4 \b0 Pre-conditions must be met before running the tool: \par
+\b 5.4.1\b0  EloDriverDefaults.exe must be executed under the Elo multi-touch package installation folder, namely:\par
+\pard\nowidctlpar\fi720\sb100\sa100\fs20 C:\\Program Files\\Elo Touch Solutions\\\par
+\pard\nowidctlpar\li720\sb100\sa100\b\fs21 5.4.2\b0  The utility must be run with system Administrator's privilege. \par
+\b 5.4.3\b0  Command line options \b -r , -w , -m\b0  must be used one at a time, none of them should be used with another as command line options.\par
+\pard\nowidctlpar\li360\sb100\sa100\b\fs22 5.5 Per-monitor settings\b0\par
+\pard\nowidctlpar\li720\sb100\sa100\fs21 Users can set touch properties on a per-touch monitor basis. In EloOptions.ini, the user can specify entries in the format below where each monitor is represented by a section with name like Monitor1, Monitor2, up to 32 touch monitors. These setting will only be applied if the monitor is calibrated.\par
+[Monitor1]\par
+\pard\nowidctlpar\li720 ExternalSpeaker = 1\par
+MotherboardBeeper = 0\par
+IRMonitorBeeper = 1\par
+MouseMode = 6\par
+\pard\nowidctlpar\fi-720\li720\sb100\par
+\pard\nowidctlpar\li720\sb100\sa100 [Monitor2]\par
+\pard\nowidctlpar\li720 ExternalSpeaker = 1\par
+MotherboardBeeper = 0\par
+IRMonitorBeeper = 1\par
+MouseMode = 6\par
+\pard\nowidctlpar\fi-720\li720\lang9\par
+\pard\nowidctlpar\lang1036\b\fs24 6. Appendix\b0\fs21\par
+\pard\nowidctlpar\qj\par
+\pard\nowidctlpar\li450\qj\b\fs22 6.1 Installation/Uninstallation from Device Manager\lang9\b0\fs21\par
+\par
+\pard\nowidctlpar\li720\qj\b 6.1.1 Installation\b0\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Open Windows Device Manager.\par
+{\pntext\f4\'B7\tab}Under <Human Interface Devices>, identify Elo's "USB Input Device" (Properties -> Details -> Hardware IDs shows PID=0x4E7).\par
+{\pntext\f4\'B7\tab}Right-click on Elo's <USB Input Device>, and follow these steps:\par
+\pard\nowidctlpar\fi-360\li1800\tx1800 -\tab Update Driver Software... \par
+\pard\nowidctlpar\fi-360\li1800 -\tab Browse my computer for driver software\par
+-\tab Let me pick from a list of device drivers on my computer\par
+-\tab Click the "Have Disk..." button\par
+-\tab Browse to the location of Elo package and choose EloMTUsb.inf\par
+-\tab Choose the correct entry (For Example, "Elo Touch Solutions Touchscreen 0x22 2515U IT Plus")\par
+-\tab Click "Next" to complete the installation.\par
+\pard{\pntext\f4\'B7\tab}{\*\pn\pnlvlblt\pnf4\pnindent360{\pntxtb\'B7}}\nowidctlpar\fi-360\li1170 Identify Elo device under "HID-compliant consumer control device", and repeat steps a through g above, but at step f, choose "Elo Touch Solutions Touch Screen - USB HID MT Collection\rdblquote .\par
+\pard\nowidctlpar\li420\qj  \par
+\pard\nowidctlpar\li720\qj\b 6.1.2 Uninstallation\par
+\pard\nowidctlpar\fi-270\li1080\qj\b0\par
+\pard\nowidctlpar\li810 To uninstall Elo drivers from the Device Manager, right-click on "Elo Touch Solutions Touch Screen - USB HID MT Collection", and select Uninstall. Repeat process for "Elo Touch Solutions Touch Screen 0x22 2515U IT Plus".\par
+\par
+You may need to manually refresh the device list (at root level, choose "Scan for hardware changes") to get the device status updated to system defaults. It may take a while (10 - 30 sec) for the "USB Input Device" and "HID-compliant consumer control device" to get restored.\par
+\par
+\par
+\pard\nowidctlpar\par
+\pard\nowidctlpar\li450\qj\b\fs22 6.2 Sending Smartset Commands\par
+\b0\fs21\par
+\pard\nowidctlpar\li450 Users can specify Smartset commands in EloOptions.ini to be sent to the controller whenever Elo's device driver is loaded. This feature applies to Elo touch screens using USB or Serial (RS-232) interface with Elo's device driver installed.\par
+\pard\nowidctlpar\li450\qj\b\par
+\pard\nowidctlpar\li720\qj 6.2.1 Format of the Smartset Command in EloOptions.ini:\par
+\pard\nowidctlpar\fi-270\li1080\qj\b0\par
+\pard\nowidctlpar\li810\qj Specify Smartset Commands under section [Smartset Commands]. Smartset commands listed under this section will be sent each time Elo's device driver is loaded. This happens when the system reboots; or for USB interface, when the USB cable is re-plugged in.\par
+\par
+\pard\nowidctlpar\li810 Each Smartset Command takes one line. Below is an example line of a Smartset command (n1 to n8 are decimal numbers):\par
+\lang1046 my_ss_command = n1 n2 n3 n4 n5 n6 n7 n8\par
+\lang9 In the example above, "my_ss_command" is the string you name this line of Smartset commands.\par
+\pard\nowidctlpar\li810\qj\par
+\pard\nowidctlpar\li810 The contents of each Smartset Command \ul\b must be in 8 positive DECIMAL numbers (<= 255) and separated by a space; No HEX or CHARs. \ulnone\b0 The 8 numbers represent the 8-byte Smartset Command.\ul\b\par
+\pard\nowidctlpar\li810\qj\ulnone\par
+\pard\nowidctlpar\li720\qj 6.2.2 Smartset Command Limitations:\par
+\pard\nowidctlpar\fi-270\li1080\qj\b0\par
+\pard\nowidctlpar\li810 There is no limit to the number of Smartset commands that can be sent. For example, if 10 Smartset Commands (10 lines) are specified under the [Smartset Commands] section, all 10 Smartset Commands will be sent to the controller when the Elo's device driver is loaded.\par
+\pard\nowidctlpar\li810\qj\fs20\par
+\pard\nowidctlpar\li720\qj\b\fs21 6.2.3 Calibration on system with multiple monitors in spanned display mode\par
+\pard\nowidctlpar\li810\qj\par
+\pard\nowidctlpar\li810\b0 The \ldblquote Span Mode\rdblquote  is a special video setup on a system with multiple monitors configured to behave as a single big video surface \ldblquote spanned\rdblquote  across all the monitors. The multiple monitors can consist of Elo\rquote s touch monitors with/without regular display monitors.\par
+\par
+With span mode configured, the user must check \ldblquote Spanned display mode\rdblquote  in the \ldblquote Common Settings\rdblquote  window before running calibration. Prior to calibration starting, a small window will appear asking the user to provide the number of rows and columns of the spanned setup (For example, if the spanned setups consist of three monitor placed side-by-side horizontally, the row number is 1, and the column number is 3). After this information has been entered, calibration will start. \par
+\pard\nowidctlpar\qj\b\fs22\par
+\pard\nowidctlpar\li720\qj 6.2.4 Border touch warning for 2515-07\par
+\pard\nowidctlpar\li810\qj\par
+\pard\nowidctlpar\li810\lang1033\b0\fs21 Elo driver will show a warning message which tells the user \ldblquote Please remove any contact from the monitor border area\rdblquote  if you touch and hold the border/side for about 2 seconds, put a sticky note on the border, or squeeze the border. If you touch the border shortly and lightly, no warning message will appear.\lang9\b\par
+\pard\nowidctlpar\b0\par
+\b\par
+}
+ 

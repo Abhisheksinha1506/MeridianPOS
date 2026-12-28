@@ -1,0 +1,133 @@
+<ProductSpecification version="30.10.0.18306" alias="NP6.1.30.10.0.B18306.KSharp2.2">
+  <ngcod version="7.0.0.51" />
+  <np61 version="0.0.0.21517" />
+  <npsharpcli version="24.17.10.9898" />
+  <NpSharp version="30.10.1.87291">
+    <Frameworks>
+      <Framework package="NpSharp.Framework.Bundle" version="24.17.10.9898" />
+    </Frameworks>
+    <Plugins>
+      <Plugin package="NpSharp.Plugin.SystemMonitor" version="24.17.10.9898" />
+      <Plugin package="NpSharp.Plugin.Configurator" version="24.17.10.9898" />
+      <Plugin package="NpSharp.Plugin.StationMapper" version="24.17.10.9898" />
+      <Plugin package="NpSharp.Plugin.DataRetention" version="24.17.10.9898" />
+      <Plugin package="NpSharp.Plugin.FileSync" version="24.14.1.8389" />
+      <Plugin package="NpSharp.Plugin.Np6Integrator" version="47.1.4.9075">
+        <Extension package="NpSharp.Extension.Np6Integrator.Multichannel" version="26.1.2.7253" />
+        <Extension package="NpSharp.Extension.Np6Integrator.OperatorStatistics" version="24.0.4.15" />
+        <Extension package="NpSharp.Extension.Np6Integrator.Routing" version="33.0.3.7292" />
+        <Extension package="NpSharp.Extension.Np6Integrator.ProductsDb" version="33.0.4.7339" />
+        <Extension package="NpSharp.Extension.Np6Integrator.AutoBundling" version="24.0.6.73" />
+        <Extension package="NpSharp.Extension.Np6Integrator.StationMapper" version="24.17.10.9898" />
+        <Extension package="NpSharp.Extension.Np6Integrator.ProductOutage" version="5.0.8.145" />
+        <Extension package="NpSharp.Extension.Np6Integrator.TableLocatorRouting" version="3.0.5.33" />
+        <Extension package="NpSharp.Extension.Np6Integrator.Reports" version="5.1.0.506" />
+        <Extension package="NpSharp.Extension.Np6Integrator.Workflows" version="6.1.0.311" />
+        <Extension package="NpSharp.Extension.Np6Integrator.BusinessComponents" version="5.2.0.371" />
+        <Extension package="NpSharp.Extension.NP6Integrator.VatReport" version="3.0.0.80" />
+        <Extension package="NpSharp.Extension.NP6Integrator.ECommerceMParticleAnalytics" version="3.0.0.63" />
+        <Extension package="NpSharp.Extension.Np6Integrator.CRM" version="2.0.0.31" />
+        <Extension package="NpSharp.Extension.Np6Integrator.WebViewPosDb" version="6.1.0.967" />
+        <Extension package="NpSharp.Extension.Np6Integrator.WebView" version="6.1.0.967" />
+        <Extension package="NpSharp.Extension.Np6Integrator.POS" version="24.0.1.7714" />
+        <Extension package="NpSharp.Extension.NP6Integrator.CascadeRouting" version="25.0.1.6820" />
+        <Extension package="NpSharp.Extension.NP6Integrator.WebOrderingServer" version="24.0.1.6879" />
+        <Extension package="NpSharp.Extension.NP6Integrator.RestoFlash" version="24.0.0.31" />
+        <Extension package="NpSharp.Extension.Np6Integrator.ScreenDb" version="26.0.1.6810" />
+        <Extension package="NpSharp.Extension.Np6Integrator.HttpDrivers" version="27.0.6.6999" />
+        <Extension package="NpSharp.Extension.Np6Integrator.ECommerceAdobeAnalytics" version="4.0.4.159" />
+        <Extension package="NpSharp.Extension.Np6Integrator.OptimizedAutoEVM" version="4.0.1.79" />
+        <Extension package="NpSharp.Extension.Np6Integrator.ChinaCRM" version="2.0.0.27" />
+        <Extension package="NpSharp.Extension.Np6Integrator.CashRecycler" version="3.0.0.152" />
+        <Extension package="NpSharp.Extension.Np6Integrator.Kiosk" version="12.0.2.15272" />
+        <Extension package="NpSharp.Extension.Np6Integrator.Kiosk.Containers" version="12.0.2.4081" />
+        <Extension package="NpSharp.Extension.Np6Integrator.DigitalOrderPublisher" version="1.0.0.35" />
+      </Plugin>
+      <Plugin package="NpSharp.Plugin.Np6ViewAdapter" version="26.2.1.7075" />
+      <Plugin package="NpSharp.Plugin.Multichannel" version="26.1.2.7253">
+        <Extension package="NpSharp.Extension.Multichannel.Ecp" version="26.1.2.7253" />
+        <Extension package="NpSharp.Extension.Multichannel.ThirdPartyOffersProvider" version="26.1.2.7253" />
+      </Plugin>
+      <Plugin package="NpSharp.Plugin.OrdersDb" version="26.2.0.6953" />
+      <Plugin package="NpSharp.Plugin.OffersClient" version="26.2.2.7829" />
+      <Plugin package="NpSharp.Plugin.PromotionEngine" version="30.1.0.7416" />
+      <Plugin package="NpSharp.Plugin.PromotionTool" version="26.0.3.6827" />
+      <Plugin package="NpSharp.Plugin.CheckoutCouponServer" version="24.0.2.6805" />
+      <Plugin package="NpSharp.Plugin.IdentifiedSalesUploader" version="26.2.1.6997" />
+      <Plugin package="NpSharp.Plugin.ProductsDb" version="33.0.4.7339" />
+      <Plugin package="NpSharp.Plugin.ProductOutage" version="5.0.8.145" />
+      <Plugin package="NpSharp.Plugin.CytGrillMonitor" version="32.0.1.7083" />
+      <Plugin package="NpSharp.Plugin.WebBrowser" version="25.0.6.6811" />
+      <Plugin package="NpSharp.Plugin.ECommerceGoogleAnalytics" version="24.0.4.6822" />
+      <Plugin package="NpSharp.Plugin.MobileOrdering" version="26.2.2.7595" />
+      <Plugin package="NpSharp.Plugin.TableLocator" version="25.0.6.6871" />
+      <Plugin package="NpSharp.Plugin.OperatorStatistics" version="24.0.4.15" />
+      <Plugin package="NpSharp.Plugin.TableLocatorRouting" version="3.0.5.33" />
+      <Plugin package="NpSharp.Plugin.AutoBundling" version="24.0.6.73" />
+      <Plugin package="NpSharp.Plugin.Reports" version="5.1.0.506" />
+      <Plugin package="NpSharp.Plugin.CRM" version="2.0.0.31" />
+      <Plugin package="NpSharp.Plugin.ECommerceMParticleAnalytics" version="3.0.0.63" />
+      <Plugin package="NpSharp.Plugin.Workflows" version="7.0.1.320">
+        <Extension package="NpSharp.Extension.Workflows.Global" version="6.1.0.311" />
+        <Extension package="NpSharp.Extension.Workflows.CashRecycler" version="3.0.0.152" />
+        <Extension package="NpSharp.Extension.Workflows.Kiosk" version="12.0.2.4830" />
+        <Extension package="NpSharp.Extension.Workflows.KioskSharp.IDL" version="1.0.3.763" />
+      </Plugin>
+      <Plugin package="NpSharp.Plugin.BusinessComponents" version="5.2.0.371">
+        <Extension package="NpSharp.Extension.BusinessComponents.Global" version="5.2.0.371" />
+      </Plugin>
+      <Plugin package="NpSharp.Plugin.Scanner" version="4.0.2.47" />
+      <Plugin package="NpSharp.Plugin.Printer" version="26.0.0.6935" />
+      <Plugin package="NpSharp.Plugin.WebView" version="6.1.0.967" />
+      <Plugin package="NpSharp.Plugin.POS" version="24.0.1.7714" />
+      <Plugin package="NpSharp.Plugin.CascadeRouting" version="25.0.1.6820" />
+      <Plugin package="NpSharp.Plugin.WebOrderingServer" version="24.0.1.6879" />
+      <Plugin package="NpSharp.Plugin.RestoFlash" version="24.0.0.31" />
+      <Plugin package="NpSharp.Plugin.ScreenDb" version="26.0.1.6810" />
+      <Plugin package="NpSharp.Plugin.ECommerceAdobeAnalytics" version="4.0.4.209" />
+      <Plugin package="NpSharp.Plugin.OptimizedAutoEVM" version="4.0.1.79" />
+      <Plugin package="NpSharp.Plugin.ChinaCRM" version="2.0.0.27" />
+      <Plugin package="NpSharp.Plugin.CashRecycler" version="3.0.0.152" />
+      <Plugin package="NpSharp.Library.Kiosk" version="12.0.2.413" />
+      <Plugin package="NpSharp.Plugin.Kiosk" version="12.0.2.15272">
+        <Extension package="NpSharp.Extension.Kiosk.UI" version="12.0.2.9049" />
+        <Extension package="NpSharp.Extension.Kiosk.Allergens" version="12.0.2.654" />
+        <Extension package="NpSharp.Extension.Kiosk.Analytics" version="12.0.2.1197" />
+        <Extension package="NpSharp.Extension.Kiosk.DayPart" version="12.0.2.367" />
+        <Extension package="NpSharp.Extension.Kiosk.Donation" version="12.0.2.484" />
+        <Extension package="NpSharp.Extension.Kiosk.Grill" version="12.0.2.1186" />
+        <Extension package="NpSharp.Extension.Kiosk.LoopMeal" version="12.0.2.2360" />
+        <Extension package="NpSharp.Extension.Kiosk.Nutrition" version="12.0.2.705" />
+        <Extension package="NpSharp.Extension.Kiosk.Ordering" version="12.0.2.3627" />
+        <Extension package="NpSharp.Extension.Kiosk.Pricing" version="12.0.2.721" />
+        <Extension package="NpSharp.Extension.Kiosk.Promotion" version="12.0.2.2869" />
+        <Extension package="NpSharp.Extension.Kiosk.WorkingHours" version="12.0.2.321" />
+      </Plugin>
+      <Plugin package="NpSharp.Plugin.DigitalOrderPublisher" version="1.0.0.35">
+        <Extension package="NpSharp.Extension.DigitalOrderPublisher.NotificationFilter" version="1.0.0.35" />
+      </Plugin>
+      <Plugin package="NpSharp.Plugin.Np6WayCore" version="5.0.6.1341" />
+      <Plugin package="NpSharp.Plugin.DYGateway" version="3.0.0.600" />
+    </Plugins>
+    <Drivers>
+      <Driver package="NpSharp.Driver.HttpDrivers" version="27.0.6.6999" />
+      <Driver package="NpSharp.Driver.TableLocatorHME" version="25.0.6.6871" />
+      <Driver package="NpSharp.Driver.TableLocatorLRS" version="25.0.6.6871" />
+      <Driver package="NpSharp.Driver.CashRecyclerGlory" version="3.0.0.152" />
+    </Drivers>
+  </NpSharp>
+  <Signature xmlns="http://www.w3.org/2000/09/xmldsig#">
+    <SignedInfo>
+      <CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315" />
+      <SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1" />
+      <Reference URI="">
+        <Transforms>
+          <Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature" />
+        </Transforms>
+        <DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1" />
+        <DigestValue>Z+zcPbpHOJpY0tCS3YLWRRlLE2w=</DigestValue>
+      </Reference>
+    </SignedInfo>
+    <SignatureValue>ATzPgzY52/ZusfEQygYYW3Kq3G3WM7CT2ELdbumnWpLrm5kQO/sBzkaS3BElFhcU8dGgdIiwiN7K/fCQH6J7TkzWdU9tgmaXrHqsSVkav3Yoc5Epoo1EZvjalPATUAgL935RR0wtI/BG+91JvxaVZqumnpo8KVspbrte1+GzTR7tcIETdkYrrpyFDR4M/Pr0YdfFPh5OzXYWz9Z6lN1z0TXkcC5BzWe6C3aeFRLx4WHJQCugljHR1ZRkUX3rqyiJ2jsPM+E9QeG4WkxcDBR4WozU4e3TfHd8DZf7/nQkoGqJaU2mu2V3PQA834qcen3fKw74oHAf3d19M4sv9fZDYQ==</SignatureValue>
+  </Signature>
+</ProductSpecification>

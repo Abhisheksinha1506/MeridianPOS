@@ -1,0 +1,48 @@
+{
+  "profile_name": "SAMPLE-POS-STANDARD",
+  "store_id": "00101",
+  "market": "IN",
+  "device_role": "POS",
+  "device_number": "01",
+  "network": {
+    "interface_name": "eth0",
+    "dhcp": false,
+    "ip_address": "192.0.2.11",
+    "subnet_mask": "255.255.255.0",
+    "gateway": "192.0.2.1",
+    "dns_primary": "192.0.2.53",
+    "dns_secondary": "192.0.2.54"
+  },
+  "displays": [
+    {
+      "name": "Primary",
+      "width": 1024,
+      "height": 768,
+      "offset_x": 0,
+      "offset_y": 0,
+      "is_primary": true,
+      "touch_device": "Elo Touch Solutions Touch Screen"
+    },
+    {
+      "name": "CustomerDisplay",
+      "width": 800,
+      "height": 600,
+      "offset_x": 1024,
+      "offset_y": 0,
+      "is_primary": false
+    }
+  ],
+  "domain": {
+    "enabled": true,
+    "domain_name": "store.example",
+    "organizational_unit": "OU=POS,DC=store,DC=example"
+  },
+  "tasks": [
+    {"order": 1, "plugin": "network", "critical": true},
+    {"order": 2, "plugin": "display", "critical": false},
+    {"order": 3, "plugin": "identity", "critical": true},
+    {"order": 4, "plugin": "domain_trust", "critical": true},
+    {"order": 5, "plugin": "security_policy", "critical": true},
+    {"order": 6, "plugin": "services", "critical": false}
+  ]
+}

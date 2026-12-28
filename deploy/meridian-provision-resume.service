@@ -1,0 +1,18 @@
+[Unit]
+Description=Continue MeridianPOS provisioning after a reboot
+ConditionPathExists=/var/lib/meridian-pos/provisioning/reboot.flag
+Wants=network-online.target
+After=network-online.target NetworkManager.service
+Before=meridian-waystation.service
+
+[Service]
+Type=oneshot
+# Network and display settings need root. The files go back to the service user afterwards.
+# Never import code from the data folder, which the service user can write to.
+WorkingDirectory=/
+Environment=PYTHONSAFEPATH=1 PYTHONPATH=/opt/meridian-pos/app PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m meridian_pos --config /etc/meridian-pos/store.ini --db /var/lib/meridian-pos/meridian_pos.db provision-resume --apply-os
+ExecStopPost=/bin/chown -R meridian:meridian /var/lib/meridian-pos
+
+[Install]
+WantedBy=multi-user.target
