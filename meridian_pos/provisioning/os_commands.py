@@ -9,13 +9,26 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from ..core.windows_acl import system_tool
+
 COMMAND_TIMEOUT_SEC = 60
 
 Runner = Callable[[list[str]], "subprocess.CompletedProcess[str]"]
 
 
 def _run(argv: list[str]) -> "subprocess.CompletedProcess[str]":
+    if sys.platform == "win32":
+        argv = [str(system_tool(argv[0])), *argv[1:]]
     return subprocess.run(argv, capture_output=True, text=True, timeout=COMMAND_TIMEOUT_SEC, check=False)
+
+
+def _find_tool(name: str) -> str | None:
+    if sys.platform != "win32":
+        return shutil.which(name)
+    try:
+        return str(system_tool(name))
+    except FileNotFoundError:
+        return None
 
 
 def require_root_folder(folder: Path) -> None:
@@ -43,7 +56,7 @@ class OsCommands:
         self,
         apply: bool = False,
         runner: Runner = _run,
-        find_tool: Callable[[str], str | None] = shutil.which,
+        find_tool: Callable[[str], str | None] = _find_tool,
         netplan_dir: Path = Path("/etc/netplan"),
         udev_dir: Path = Path("/etc/udev/rules.d"),
         platform: str | None = None,

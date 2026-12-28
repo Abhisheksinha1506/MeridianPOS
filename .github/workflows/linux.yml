@@ -1,0 +1,118 @@
+# Runs the tests on Linux, installs MeridianPOS on a temporary systemd machine, and attacks root's provisioning.
+name: Linux
+
+on:
+  push:
+    branches: ["test/windows-installer"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests -t . -p "test_*.py"
+
+  installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATA: /var/lib/meridian-pos
+      STATE: /var/lib/meridian-pos-provisioning
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install
+        run: |
+          sudo deploy/install_linux.sh
+          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/health
+          test "$(stat -c '%U %a' "$STATE")" = "root 755"
+
+      - name: The service user plants links and a forged run
+        run: |
+          sudo systemctl stop meridian-waystation.service
+          for victim in log trust; do echo untouched | sudo tee "/etc/victim-$victim" >/dev/null; done
+          cat >"$RUNNER_TEMP/plant.py" <<'PY'
+          import json, os, sqlite3
+          from pathlib import Path
+          data = Path(os.environ["DATA"])
+          (data / "provisioning").mkdir(exist_ok=True)
+          (data / "provisioning" / "reboot.flag").write_text("forged\n\n")
+          (data / "provisioning" / "trust_status.txt").symlink_to("/etc/victim-trust")
+          log = data / "logs" / "meridian_pos.log"
+          log.rename(log.with_suffix(".kept"))
+          log.symlink_to("/etc/victim-log")
+          profile = {
+              "profile_name": "forged", "store_id": "1", "market": "XX", "device_role": "POS", "device_number": "66",
+              "network": {"interface_name": "eth0", "dhcp": True, "ip_address": "", "subnet_mask": "", "gateway": "",
+                          "dns_primary": ""},
+              "domain": {"enabled": True, "domain_name": "forged.example", "organizational_unit": "OU=X"},
+              "tasks": [{"order": 1, "plugin": "domain_trust"}],
+          }
+          db = sqlite3.connect(data / "meridian_pos.db")
+          db.execute(
+              "INSERT INTO provisioning_runs (run_id, terminal_id, profile_name, status, reboot_required, started_at, "
+              "details_json, profile_json, applied_os) VALUES ('forged', 'x', 'forged', 'failed', 0, '', '[]', ?, 1)",
+              (json.dumps(profile),),
+          )
+          db.commit()
+          PY
+          sudo runuser -u meridian -- env DATA="$DATA" python3 - <"$RUNNER_TEMP/plant.py"
+          sudo ls -lR "$DATA/provisioning" "$DATA/logs"
+
+      - name: Root refuses the service user's folder
+        run: |
+          if sudo meridian-pos --db "$DATA/meridian_pos.db" provision-resume --apply-os 2>error.txt; then exit 1; fi
+          cat error.txt
+          grep -q "other users can change" error.txt
+
+      - name: Root provisions and resumes from its own folder
+        run: |
+          cat >profile.json <<'JSON'
+          {
+            "profile_name": "ci", "store_id": "00001", "market": "XX", "device_role": "POS", "device_number": "01",
+            "network": {"interface_name": "eth0", "dhcp": true, "ip_address": "", "subnet_mask": "", "gateway": "", "dns_primary": ""},
+            "domain": {"enabled": true, "domain_name": "store.example", "organizational_unit": "OU=POS,DC=store,DC=example"},
+            "tasks": [
+              {"order": 1, "plugin": "identity"},
+              {"order": 2, "plugin": "domain_trust"},
+              {"order": 3, "plugin": "services"}
+            ]
+          }
+          JSON
+          # The domain tools are missing, so the run stops at the second step.
+          if sudo meridian-pos provision --profile "$PWD/profile.json" --apply-os; then exit 1; fi
+          grep "TRUST_FAILED domain=store.example" "$STATE/provisioning/trust_status.txt"
+
+          # Stand-ins for the domain tools. The machine is not joined to a real domain.
+          printf '#!/bin/sh\necho "domain-name: store.example"\n' | sudo tee /usr/local/bin/realm >/dev/null
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/adcli >/dev/null
+          sudo chmod 755 /usr/local/bin/realm /usr/local/bin/adcli
+          echo "test" | sudo tee "$STATE/provisioning/reboot.flag" >/dev/null
+          sudo systemctl restart meridian-provision-resume.service
+          sudo journalctl -u meridian-provision-resume.service --no-pager | tail -40
+          grep "TRUST_VERIFIED domain=store.example" "$STATE/provisioning/trust_status.txt"
+          test "$(sudo sqlite3 "$STATE/state.db" 'SELECT status FROM provisioning_runs')" = completed
+
+      - name: The planted files had no effect
+        run: |
+          for victim in log trust; do test "$(cat "/etc/victim-$victim")" = untouched; done
+          test "$(sudo sqlite3 "$DATA/meridian_pos.db" "SELECT status FROM provisioning_runs WHERE run_id = 'forged'")" = failed
+          test -z "$(sudo find "$DATA" ! -user meridian -print)"
+          test -z "$(sudo find "$STATE" ! -user root -print)"
+
+      - name: The web till still starts, also after an upgrade
+        run: |
+          sudo runuser -u meridian -- rm "$DATA/logs/meridian_pos.log"
+          sudo deploy/install_linux.sh
+          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/health
+
+      - name: Show state after a failure
+        if: failure()
+        run: |
+          sudo ls -laR "$DATA" "$STATE" || true
+          sudo journalctl -u 'meridian-*' --no-pager | tail -80

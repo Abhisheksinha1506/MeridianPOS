@@ -119,6 +119,33 @@ jobs:
           icacls $Key /remove "*S-1-5-32-545"
           & $env:BAT recover
 
+      - name: Store keys are private from the start
+        shell: powershell
+        run: |
+          $Keys = "C:\store-keys"
+          .\deploy\make_store_keys.ps1 -OutDir $Keys POS01=127.0.0.1 KVS01=192.0.2.21
+          .\deploy\make_store_keys.ps1 -OutDir $Keys POS02=192.0.2.12
+          $Me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $SidType = [Security.Principal.SecurityIdentifier]
+          $Files = @(Get-ChildItem $Keys -Recurse -Force)
+          foreach ($Name in "ca-offline\ca.key", "POS01\idc.key", "POS01\server.key", "POS01\server.crt", "POS02\idc.key") {
+            if (-not (Test-Path (Join-Path $Keys $Name))) { throw "$Name is missing." }
+          }
+          foreach ($Item in @(Get-Item $Keys) + $Files) {
+            $Sids = (Get-Acl $Item.FullName).GetAccessRules($true, $true, $SidType) | ForEach-Object { $_.IdentityReference.Value }
+            $Others = $Sids | Where-Object { $_ -notin $Me, "S-1-5-18", "S-1-5-32-544" }
+            if ($Others -or -not $Sids) { throw "Wrong access on $($Item.FullName): $Others" }
+          }
+          Write-Host "Checked $($Files.Count) items."
+
+          # An ordinary folder in C:\ is readable by other users.
+          New-Item -ItemType Directory C:\open-keys | Out-Null
+          $Message = ""
+          try { .\deploy\make_store_keys.ps1 -OutDir C:\open-keys POS01=127.0.0.1 } catch { $Message = "$_" }
+          Write-Host "Message: $Message"
+          if ($Message -notlike "Other users can access*") { throw "The open folder was accepted." }
+          if (Get-ChildItem C:\open-keys -Force) { throw "The script wrote into the open folder." }
+
       - name: Show state after a failure
         if: failure()
         run: |

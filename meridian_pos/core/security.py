@@ -80,13 +80,15 @@ MIN_SECRET_LENGTH = 32
 
 
 def _create_secret(path: Path) -> None:
-    """Create a private file with a random secret. The file is closed to others before the secret is written."""
+    """Create a file that is private from the start and write a random secret through the same open file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    if IS_WINDOWS:
+        fd = windows_acl.create_private(path)
+    else:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
-        if IS_WINDOWS:
-            windows_acl.restrict_to_owner(path)
-        path.write_text(secrets.token_hex(32), encoding="ascii")
+        with os.fdopen(fd, "w", encoding="ascii") as handle:
+            handle.write(secrets.token_hex(32))
     except OSError as exc:
         path.unlink(missing_ok=True)
         raise SecurityError(f"Secret file {path} could not be created: {exc}") from exc

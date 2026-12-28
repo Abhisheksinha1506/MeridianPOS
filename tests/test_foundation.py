@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import sqlite3
@@ -27,6 +28,8 @@ from meridian_pos.core import (
     load_store_config,
 )
 from meridian_pos.core import windows_acl
+from meridian_pos.core.security import _create_secret
+from meridian_pos.provisioning import OsCommands
 
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_SQL = ROOT / "tests" / "fixtures" / "database_v1.sql"
@@ -128,8 +131,40 @@ class TestSecretsAndTokens(TempDirTestCase):
             auth.verify_token(token)
 
 
+def create_for_test(path: Path) -> int:
+    """Stand in for windows_acl.create_private on any system."""
+    return os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+
+
 @unittest.skipUnless(sys.platform == "win32", "needs real Windows access lists")
 class TestSecretsOnWindows(TempDirTestCase):
+    def test_file_is_private_from_the_start(self) -> None:
+        """The folder lets ordinary users read new files, as C:\\ProgramData does."""
+        subprocess.run(["icacls", str(self.tmp), "/grant", "*S-1-5-32-545:(OI)(CI)R"], check=True, capture_output=True)
+        open_file, private = self.tmp / "open.txt", self.tmp / "private.key"
+        open_file.touch()
+        self.assertTrue(windows_acl.exposes_to_others(windows_acl.read_sddl(open_file)))
+        fd = windows_acl.create_private(private)
+        try:
+            self.assertFalse(windows_acl.exposes_to_others(windows_acl.read_sddl(private)))
+            os.write(fd, b"secret")
+        finally:
+            os.close(fd)
+        self.assertEqual(private.read_bytes(), b"secret")
+        with self.assertRaises(FileExistsError):
+            windows_acl.create_private(private)
+
+    def test_tools_come_only_from_the_system_folder(self) -> None:
+        """Windows also searches the current folder, where anyone may have put a program."""
+        self.enterContext(contextlib.chdir(self.tmp))
+        for name in ("netsh.exe", "planted.exe"):
+            Path(name).write_bytes(b"not a program")
+        self.assertEqual(windows_acl.system_tool("netsh").parent.name.lower(), "system32")
+        self.assertIn("netsh", OsCommands(apply=True).run("netsh", "/?").lower())
+        with self.assertRaises(FileNotFoundError):
+            windows_acl.system_tool("planted")
+        self.assertFalse(OsCommands(apply=True).has("planted"))
+
     def test_secret_file_is_created_private_and_reused(self) -> None:
         path = self.tmp / "keys" / "token.key"
         secret = load_secret("MERIDIAN_UNSET_FOR_TEST", path, create=True)
@@ -149,11 +184,11 @@ class TestWindowsSecrets(TempDirTestCase):
         super().setUp()
         self.path = self.tmp / "keys" / "token.key"
         self.sddl = mock.Mock(return_value=self.PRIVATE)
-        self.icacls = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+        self.create = mock.Mock(side_effect=create_for_test)
         for patch in (
             mock.patch("meridian_pos.core.security.IS_WINDOWS", True),
             mock.patch.object(windows_acl, "read_sddl", self.sddl),
-            mock.patch.object(windows_acl.subprocess, "run", self.icacls),
+            mock.patch.object(windows_acl, "create_private", self.create),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -161,18 +196,11 @@ class TestWindowsSecrets(TempDirTestCase):
     def load(self, create: bool = False) -> bytes:
         return load_secret("MERIDIAN_UNSET_FOR_TEST", self.path, create=create)
 
-    def test_key_is_restricted_before_the_secret_is_written(self) -> None:
-        sizes = []
-        self.icacls.side_effect = lambda argv, **_: (
-            sizes.append(self.path.stat().st_size) or subprocess.CompletedProcess(argv, 0, "", "")
-        )
+    def test_secret_is_written_through_the_file_that_was_created_private(self) -> None:
         secret = self.load(create=True)
-        self.assertEqual(sizes, [0])
+        self.create.assert_called_once_with(self.path)
         self.path.chmod(0o666)  # Windows always reports this mode.
         self.assertEqual(self.load(), secret)
-        argv = self.icacls.call_args.args[0]
-        self.assertIn("/inheritance:r", argv)
-        self.assertEqual([a for a in argv if a.startswith("*")], ["*S-1-5-18:F", "*S-1-5-32-544:F", "*S-1-3-4:F"])
 
     def test_exposed_or_unreadable_permissions_are_refused(self) -> None:
         self.load(create=True)
@@ -183,22 +211,20 @@ class TestWindowsSecrets(TempDirTestCase):
         with self.assertRaisesRegex(SecurityError, "could not be checked"):
             self.load()
 
-    def test_failed_restriction_leaves_no_file(self) -> None:
-        failures = (
-            {"return_value": subprocess.CompletedProcess([], 5, "", "denied")},
-            {"side_effect": subprocess.TimeoutExpired("icacls", 1)},
-        )
-        for failure in failures:
-            with self.subTest(failure=failure):
-                self.icacls.configure_mock(**failure)
-                with self.assertRaises(SecurityError):
-                    self.load(create=True)
-                self.assertFalse(self.path.exists())
-        self.icacls.configure_mock(side_effect=None, return_value=subprocess.CompletedProcess([], 0, "", ""))
-        self.sddl.return_value = self.EXPOSED  # icacls reports success, but the file is still open to others.
-        with self.assertRaises(SecurityError):
+    def test_failure_leaves_no_file_and_keeps_an_existing_one(self) -> None:
+        self.create.side_effect = PermissionError("denied")
+        with self.assertRaises(PermissionError):
             self.load(create=True)
         self.assertFalse(self.path.exists())
+        self.create.side_effect = create_for_test
+        with mock.patch("meridian_pos.core.security.os.fdopen", side_effect=OSError("disk full")):
+            with self.assertRaises(SecurityError):
+                self.load(create=True)
+        self.assertFalse(self.path.exists())
+        self.path.write_text("made by another process", encoding="ascii")
+        with self.assertRaises(FileExistsError):
+            _create_secret(self.path)
+        self.assertEqual(self.path.read_text(encoding="ascii"), "made by another process")
 
     def test_access_list_check(self) -> None:
         user = "S-1-5-21-1-2-3-1001"

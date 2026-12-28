@@ -260,6 +260,25 @@ class TestOsPlugins(ProvisioningTestCase):
         with self.assertRaisesRegex(ValueError, "organizational unit"):
             DeviceProfile.from_dict(raw)
 
+    def test_windows_tools_run_by_full_path(self) -> None:
+        def system_tool(name: str) -> Path:
+            if name != "netsh":
+                raise FileNotFoundError(name)
+            return Path("/System32/netsh.exe")
+
+        done = subprocess.CompletedProcess([], 0, "", "")
+        with (
+            mock.patch("sys.platform", "win32"),
+            mock.patch("meridian_pos.provisioning.os_commands.system_tool", system_tool),
+            mock.patch("meridian_pos.provisioning.os_commands.subprocess.run", return_value=done) as run,
+        ):
+            commands = OsCommands(apply=True)
+            commands.run("netsh", "interface")
+            self.assertEqual(run.call_args.args[0], [str(Path("/System32/netsh.exe")), "interface"])
+            self.assertEqual((commands.has("netsh"), commands.has("nltest")), (True, False))
+            with self.assertRaises(FileNotFoundError):
+                commands.run("nltest")
+
     def test_network_manager_commands(self) -> None:
         self.assertEqual(self.engine().execute(self.profile).status, "completed")
         self.assertIn(

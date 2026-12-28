@@ -82,6 +82,19 @@ class TestDeployment(unittest.TestCase):
         self.assertIn("UTF8Encoding($false)", script)
         self.assertNotIn("Set-Content -Path $StoreIni", script)
 
+    def test_windows_key_folder_is_private_before_the_first_key(self) -> None:
+        script = (DEPLOY / "make_store_keys.ps1").read_text(encoding="utf-8")
+        self.assert_in_order(
+            script,
+            "$Acl.SetAccessRuleProtection($true, $false)",
+            "if (Test-Path -LiteralPath $OutDir) {",
+            "Assert-Private $OutDir",
+            "Protect-Folder $OutDir",
+            "New-Item -ItemType Directory -Force -Path $CaDir",
+            "openssl genrsa",
+            "idc.key",
+        )
+
     def test_service_user_cannot_supply_program_code(self) -> None:
         """The data folder belongs to the service user, so Python must not import from it, above all as root."""
         for path in [*DEPLOY.glob("*.service"), DEPLOY / "install_linux.sh"]:

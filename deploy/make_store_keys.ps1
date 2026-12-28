@@ -1,6 +1,8 @@
 # Create a private store CA, server TLS certificates, and IDC keys on Windows.
 # Requires openssl.exe in PATH (for example via Git for Windows or winget install ShiningLight.OpenSSL.Light).
 #
+# The output folder must be new, or made by this script: only you, SYSTEM and Administrators can use it.
+#
 # Usage: .\deploy\make_store_keys.ps1 -OutDir C:\keys POS01=127.0.0.1 POS02=192.0.2.12 KVS01=192.0.2.21
 [CmdletBinding()]
 param(
@@ -18,6 +20,41 @@ if (-not $Terminals -or $Terminals.Count -eq 0) {
 }
 if (-not (Get-Command openssl -ErrorAction SilentlyContinue)) {
     throw "openssl.exe was not found in PATH."
+}
+
+# Only you, SYSTEM and Administrators may use the keys. SIDs work in every Windows language.
+$AllowedSids = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, "S-1-5-18", "S-1-5-32-544")
+
+function Protect-Folder([string]$Path) {
+    $Acl = New-Object Security.AccessControl.DirectorySecurity
+    $Acl.SetOwner((New-Object Security.Principal.SecurityIdentifier $AllowedSids[0]))
+    $Acl.SetAccessRuleProtection($true, $false)
+    foreach ($Sid in $AllowedSids) {
+        $Acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
+            (New-Object Security.Principal.SecurityIdentifier $Sid),
+            "FullControl", "ContainerInherit, ObjectInherit", "None", "Allow")))
+    }
+    Set-Acl -LiteralPath $Path -AclObject $Acl
+}
+
+function Assert-Private([string]$Path) {
+    $SidType = [Security.Principal.SecurityIdentifier]
+    foreach ($Item in @(Get-Item -LiteralPath $Path -Force) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force)) {
+        $Acl = Get-Acl -LiteralPath $Item.FullName
+        $Accounts = @($Acl.GetOwner($SidType).Value) +
+            @($Acl.GetAccessRules($true, $true, $SidType) | Where-Object { $_.AccessControlType -eq "Allow" } |
+                ForEach-Object { $_.IdentityReference.Value })
+        if ($Accounts | Where-Object { $_ -notin $AllowedSids }) {
+            throw "Other users can access $($Item.FullName). Its keys may be known. Create new keys in a new folder."
+        }
+    }
+}
+
+if (Test-Path -LiteralPath $OutDir) {
+    Assert-Private $OutDir
+} else {
+    New-Item -ItemType Directory -Path $OutDir | Out-Null
+    Protect-Folder $OutDir
 }
 
 $CaDir = Join-Path $OutDir "ca-offline"

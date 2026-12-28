@@ -94,7 +94,7 @@ MeridianPOS/
 │   ├── runtime/                    # Register, cart, returns, cash, stock, kitchen, console, WayStation
 │   ├── web/                        # Web console (vanilla HTML, CSS, JavaScript)
 │   └── cli.py                      # Unified CLI (`python3 -m meridian_pos`)
-├── tests/                          # 200 automated unit & integration tests
+├── tests/                          # 208 automated unit & integration tests
 ├── Makefile
 └── pyproject.toml
 ```
@@ -151,6 +151,8 @@ cash safe_drop 5000 evening drop
 close-shift 60000
 ```
 
+A cashier needs a supervisor name and password for each `discount` command, also to change an earlier discount.
+
 ---
 
 ## CLI Reference
@@ -190,13 +192,15 @@ sudo deploy/install_linux.sh
 
 Generate a private CA, per-terminal TLS certificates, and IDC keys with `deploy/make_store_keys.sh`, and run a non-destructive disaster recovery drill with `python3 deploy/dr_drill.py`.
 
+- **OS provisioning:** `--apply-os` runs as root and keeps its database, log, `reboot.flag`, and `trust_status.txt` in `/var/lib/meridian-pos-provisioning`. Root refuses any folder that another user can change. After an upgrade from an earlier version, run an unfinished `provision --apply-os` again from the start.
+
 ### Windows (PowerShell / Administrator)
 
 ```powershell
 .\deploy\install_windows.ps1
 ```
 
-Installs to `C:\Program Files\MeridianPOS`, stores config and SQLite data under `C:\ProgramData\MeridianPOS`, adds `meridian-pos.bat` to `PATH`, and registers `MeridianWayStation`, `MeridianBackup`, and `MeridianProvisionResume` Scheduled Tasks. Generate keys on Windows with `.\deploy\make_store_keys.ps1 -OutDir C:\keys POS01=127.0.0.1`.
+Installs to `C:\Program Files\MeridianPOS`, stores config and SQLite data under `C:\ProgramData\MeridianPOS`, adds `meridian-pos.bat` to `PATH`, and registers `MeridianWayStation`, `MeridianBackup`, and `MeridianProvisionResume` Scheduled Tasks. Generate keys on Windows with `.\deploy\make_store_keys.ps1 -OutDir C:\keys POS01=127.0.0.1`. The folder must be new, or made by this script; the script refuses a folder that other users can read.
 
 - **Python:** Install 64-bit Python 3.11 or newer from python.org with "Install Python for all users", which puts it under `C:\Program Files`. The installer stops without it, because the scheduled tasks run Python as SYSTEM and ordinary users must not be able to change it.
 - **Timezone data:** The installer downloads the pinned `tzdata` package from PyPI. Without internet, put the `.whl` file named in `deploy/requirements-windows.txt` in a folder and run `.\deploy\install_windows.ps1 -WheelDir <folder>`.
