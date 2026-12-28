@@ -11,12 +11,13 @@ from decimal import Decimal, InvalidOperation
 from typing import IO, Callable
 from zoneinfo import ZoneInfo
 
+from ..core.localization import format_money
 from ..core.security import APPROVERS, SecurityError, SessionToken
 from ..peripherals.hal import PeripheralError
 from .cart import Cart, Discount
 from .payments import CASH, TENDER_NAMES, Tender
 from .cash import MOVEMENT_SIGNS
-from .register import SaleReceipt, Shift, format_inr
+from .register import SaleReceipt, Shift
 from .reports import x_report
 from .returns import CreditNote
 from .services import RegisterServices
@@ -46,7 +47,7 @@ def _parse_discount(text: str) -> Discount:
 class RegisterConsole(cmd.Cmd):
     """Line-based till session. Amounts are entered in whole paise."""
 
-    intro = "MeridianPOS register. Type 'help' for commands. Amounts are in paise (INR 1.00 = 100)."
+    intro = "MeridianPOS register. Type 'help' for commands. Amounts are in minor units (e.g. 100 = 1.00)."
     identchars = cmd.Cmd.identchars + "-"
 
     def __init__(
@@ -92,6 +93,12 @@ class RegisterConsole(cmd.Cmd):
 
     def _print(self, text: str) -> None:
         self.stdout.write(text + "\n")
+
+    def _money(self, minor_units: int) -> str:
+        return format_money(minor_units, self._services.localization.current().profile.currency_code)
+
+    def _tax_name(self) -> str:
+        return self._services.localization.current().profile.tax_name
 
     @staticmethod
     def _args(arg: str, minimum: int, maximum: int, usage: str) -> list[str]:
@@ -150,7 +157,7 @@ class RegisterConsole(cmd.Cmd):
         opening = _whole_number(parts[0], "Float") if parts else config.default_opening_float_paise
         day = parts[1] if len(parts) > 1 else datetime.now(ZoneInfo(config.timezone)).date().isoformat()
         shift = self._services.shifts.open_shift(token, day, opening)
-        self._print(f"Shift open for {shift.business_date} with float {format_inr(opening)}.")
+        self._print(f"Shift open for {shift.business_date} with float {self._money(opening)}.")
 
     def do_close_shift(self, arg: str) -> None:
         """close-shift <counted-paise> - count the drawer first, then close the shift and show the difference"""
@@ -160,11 +167,11 @@ class RegisterConsole(cmd.Cmd):
         if self._cart.items:
             raise ValueError("The cart is not paid. Use 'clear' first to drop it.")
         report = self._services.shifts.close_shift(token, counted)
-        self._print(f"Shift closed: {report.committed_sale_count} sale(s), {format_inr(report.shift_total_paise)}.")
-        self._print(f"Returns: {report.shift_return_count}, {format_inr(report.shift_return_paise)}")
-        self._print(f"Expected cash: {format_inr(report.expected_cash_paise)}")
-        self._print(f"Counted cash: {format_inr(counted)}, difference {format_inr(report.variance_paise)}")
-        self._print(f"Day total: {format_inr(report.day_total_paise)} in {report.day_sale_count} sale(s)")
+        self._print(f"Shift closed: {report.committed_sale_count} sale(s), {self._money(report.shift_total_paise)}.")
+        self._print(f"Returns: {report.shift_return_count}, {self._money(report.shift_return_paise)}")
+        self._print(f"Expected cash: {self._money(report.expected_cash_paise)}")
+        self._print(f"Counted cash: {self._money(counted)}, difference {self._money(report.variance_paise)}")
+        self._print(f"Day total: {self._money(report.day_total_paise)} in {report.day_sale_count} sale(s)")
 
     def do_cash(self, arg: str) -> None:
         """cash <type> <paise> <reason> - types: float_in, paid_in, safe_drop, pickup, paid_out"""
@@ -172,18 +179,18 @@ class RegisterConsole(cmd.Cmd):
         kind, amount, *reason = self._args(arg, 3, 50, f"cash <{'|'.join(MOVEMENT_SIGNS)}> <paise> <reason>")
         paise = _whole_number(amount, "Amount")
         self._services.cash.record(token, self._require_shift(), kind, paise, " ".join(reason), str(uuid.uuid4()))
-        self._print(f"Recorded {kind} of {format_inr(paise)}.")
+        self._print(f"Recorded {kind} of {self._money(paise)}.")
 
     def do_x_report(self, arg: str) -> None:
         """x-report - show shift totals without closing; supervisors only"""
         self._services.auth.verify_token(self._require_login(), required_roles=APPROVERS)
         report = x_report(self._services.db, self._require_shift().shift_id)
-        self._print(f"Sales {report['sales']['count']}: {format_inr(report['sales']['total_paise'])}")
-        self._print(f"Returns and voids: {format_inr(report['returns']['total_paise'])}")
-        self._print(f"Net: {format_inr(report['net']['total_paise'])}, GST {format_inr(report['net']['tax_paise'])}")
+        self._print(f"Sales {report['sales']['count']}: {self._money(report['sales']['total_paise'])}")
+        self._print(f"Returns and voids: {self._money(report['returns']['total_paise'])}")
+        self._print(f"Net: {self._money(report['net']['total_paise'])}, {self._tax_name()} {self._money(report['net']['tax_paise'])}")
         for kind, amounts in report["tenders"].items():
-            self._print(f"  {TENDER_NAMES[kind]}: {format_inr(amounts['net_paise'])}")
-        self._print(f"Expected cash: {format_inr(report['expected_cash_paise'])}")
+            self._print(f"  {TENDER_NAMES[kind]}: {self._money(amounts['net_paise'])}")
+        self._print(f"Expected cash: {self._money(report['expected_cash_paise'])}")
 
     # --- cart -------------------------------------------------------------
 
@@ -193,9 +200,9 @@ class RegisterConsole(cmd.Cmd):
         if not products:
             raise ValueError("The catalog is empty.")
         for product in products:
-            self._print(f"{product.sku:<14} {product.name:<28} {format_inr(product.unit_price_paise):>14}")
+            self._print(f"{product.sku:<14} {product.name:<28} {self._money(product.unit_price_paise):>14}")
             for modifier in product.modifiers:
-                self._print(f"    {modifier.modifier_id:<14} {modifier.name:<24} {format_inr(modifier.price_delta_paise):>14}")
+                self._print(f"    {modifier.modifier_id:<14} {modifier.name:<24} {self._money(modifier.price_delta_paise):>14}")
 
     def do_add(self, arg: str) -> None:
         """add <sku> [quantity] [modifier ...] - add a product to the cart"""
@@ -204,7 +211,7 @@ class RegisterConsole(cmd.Cmd):
         quantity = _whole_number(parts[1], "Quantity") if len(parts) > 1 else 1
         product = self._services.catalog.get_product(parts[0])
         line_id = self._cart.add_item(product, quantity, [product.modifier(code) for code in parts[2:]])
-        self._print(f"Added {quantity} x {product.name} as {line_id}. Total {format_inr(self._cart.total_paise)}.")
+        self._print(f"Added {quantity} x {product.name} as {line_id}. Total {self._money(self._cart.total_paise)}.")
 
     def do_remove(self, arg: str) -> None:
         """remove <line> - remove a line; 'cart' shows the line names"""
@@ -213,7 +220,7 @@ class RegisterConsole(cmd.Cmd):
         if line_id not in self._cart.items:
             raise ValueError(f"{line_id} is not in the cart.")
         self._cart.remove_item(line_id)
-        self._print(f"Removed {line_id}. Total {format_inr(self._cart.total_paise)}.")
+        self._print(f"Removed {line_id}. Total {self._money(self._cart.total_paise)}.")
 
     def do_cart(self, arg: str) -> None:
         """cart - show the cart"""
@@ -221,11 +228,11 @@ class RegisterConsole(cmd.Cmd):
             self._print("The cart is empty.")
             return
         for line in self._cart.priced_lines():
-            self._print(f"{line.quantity:>3} x {line.name:<28} {format_inr(line.gross_paise):>14}  {line.line_id}")
+            self._print(f"{line.quantity:>3} x {line.name:<28} {self._money(line.gross_paise):>14}  {line.line_id}")
             if line.discount_paise:
-                self._print(f"      {'Discount':<28} {format_inr(-line.discount_paise):>14}")
-        self._print(f"GST {format_inr(self._cart.cgst_paise + self._cart.sgst_paise)}")
-        self._print(f"TOTAL {format_inr(self._cart.total_paise)}")
+                self._print(f"      {'Discount':<28} {self._money(-line.discount_paise):>14}")
+        self._print(f"{self._tax_name()} {self._money(self._cart.cgst_paise + self._cart.sgst_paise)}")
+        self._print(f"TOTAL {self._money(self._cart.total_paise)}")
 
     def do_clear(self, arg: str) -> None:
         """clear - empty the cart"""
@@ -248,7 +255,7 @@ class RegisterConsole(cmd.Cmd):
             self._cart.discount_order(discount)
         else:
             self._cart.discount_line(target, discount)
-        self._print(f"Discount set. Total {format_inr(self._cart.total_paise)}.")
+        self._print(f"Discount set. Total {self._money(self._cart.total_paise)}.")
 
     def _supervisor_login(self, username: str) -> SessionToken:
         auth = self._services.auth
@@ -280,7 +287,7 @@ class RegisterConsole(cmd.Cmd):
     def _finish_sale(self, receipt: SaleReceipt) -> None:
         self._new_sale()
         self._print(receipt.receipt_text)
-        self._print(f"Change due: {format_inr(receipt.change_paise)}")
+        self._print(f"Change due: {self._money(receipt.change_paise)}")
         if receipt.device_warning:
             self._print(f"Warning: sale {receipt.invoice_no} is saved, but {receipt.device_warning}. Use 'reprint'.")
         if receipt.low_stock:
@@ -340,7 +347,7 @@ class RegisterConsole(cmd.Cmd):
 
     def _show_credit_note(self, note: CreditNote) -> None:
         self._print(note.receipt_text)
-        self._print(f"Cash to hand back: {format_inr(note.cash_refund_paise)}")
+        self._print(f"Cash to hand back: {self._money(note.cash_refund_paise)}")
         if note.device_warning:
             self._print(f"Warning: credit note {note.credit_note_no} is saved, but {note.device_warning}.")
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from meridian_pos.cli import main
-from meridian_pos.core import DatabaseManager, Role, load_store_config
+from meridian_pos.core import DBAuthManager, DatabaseManager, Role, load_store_config
 from meridian_pos.runtime import RegisterConsole, build_services
 
 from .support import close_log_files
@@ -210,6 +210,21 @@ class TestUserCommands(unittest.TestCase):
         self.assertEqual(
             self.run_cli("user-disable", "--username", "root1", "--admin", "root1", passwords=(PASSWORD,))[0], 1
         )
+        self.assertEqual(
+            self.run_cli("user-enable", "--username", "cash1", "--admin", "root1", passwords=(PASSWORD,))[0], 0
+        )
+        self.assertEqual(
+            self.run_cli(
+                "user-password-reset", "--username", "cash1", "--admin", "root1", passwords=(PASSWORD, "new-pass-123", "new-pass-123")
+            )[0],
+            0,
+        )
+        db = DatabaseManager(self.db_path)
+        try:
+            token = DBAuthManager(db).authenticate("cash1", "new-pass-123")
+            self.assertEqual(token.username, "cash1")
+        finally:
+            db.close()
 
     def test_catalog_import_needs_admin(self) -> None:
         sample = CONFIG_PATH.with_name("catalog_sample.json")

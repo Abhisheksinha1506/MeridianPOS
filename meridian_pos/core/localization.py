@@ -281,5 +281,22 @@ class LocalizationService:
         cleaned = validate_country_fields(profile, fields)
         payload = json.dumps({"country": profile.code, "fields": cleaned})
         with self._db.transaction(immediate=True) as conn:
+            row = conn.execute("SELECT value FROM app_state WHERE key = ?", (APP_STATE_KEY,)).fetchone()
+            current_country = (
+                get_country_profile(json.loads(row["value"]).get("country", self._default_country)).code
+                if row
+                else self._default_country
+            )
+            if profile.code != current_country:
+                if conn.execute("SELECT 1 FROM shifts WHERE status = 'open' LIMIT 1").fetchone():
+                    raise RuntimeError("Cannot change country while a shift is open. Close the shift first.")
+                unclosed = conn.execute(
+                    "SELECT business_date FROM sales WHERE status = 'committed' "
+                    "EXCEPT SELECT business_date FROM fiscal_z_reports LIMIT 1"
+                ).fetchone()
+                if unclosed:
+                    raise RuntimeError(
+                        f"Cannot change country before End-of-Day Z-report for {unclosed['business_date']}."
+                    )
             conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (APP_STATE_KEY, payload))
         return StoreLocalization(profile=profile, fields=cleaned)

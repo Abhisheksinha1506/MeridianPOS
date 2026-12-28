@@ -5,6 +5,9 @@ PYTHON ?= python3
 test:
 	$(PYTHON) -m unittest discover -s tests -t . -p "test_*.py" -v
 
+lint:
+	$(PYTHON) -m compileall -q meridian_pos tests
+
 run-waystation:
 	$(PYTHON) -m meridian_pos waystation --host 127.0.0.1 --port 8080
 

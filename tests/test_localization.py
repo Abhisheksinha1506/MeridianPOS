@@ -61,8 +61,33 @@ class LocalizationUnitTests(unittest.TestCase):
 
 
 class LocalizedSaleAndReturnTests(SaleTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        # Close the default shift opened by SaleTestCase.setUp so tests can switch countries cleanly.
+        self.pos.shifts.close_shift(self.cashier, 0)
+
+    def test_country_change_blocked_while_shift_open_or_eod_pending(self) -> None:
+        shift = self.pos.shifts.open_shift(self.cashier, DAY, 0)
+        with self.assertRaisesRegex(RuntimeError, "shift is open"):
+            self.pos.localization.configure("US", {"business_name": "Blocked LLC"})
+        # Updating fields for the active country is still allowed.
+        updated = self.pos.localization.configure("IN", {"business_name": "Meridian Foods Pvt Ltd"})
+        self.assertEqual(updated.profile.code, "IN")
+
+        cart = self.cart(("BGR", 1))
+        self.pos.sales.complete_sale(self.cashier, shift, cart, [Tender("cash", 12600)], "loc-block-1")
+        self.pos.shifts.close_shift(self.cashier, 12600)
+        with self.assertRaisesRegex(RuntimeError, "Z-report"):
+            self.pos.localization.configure("US", {"business_name": "Blocked LLC"})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            FiscalManager(self.db, self.pos.audit, self.config, Path(tmp)).end_of_day(DAY)
+        switched = self.pos.localization.configure("US", {"business_name": "Allowed LLC"})
+        self.assertEqual(switched.profile.code, "US")
+
     def test_us_sale_and_return_uses_usd_sales_tax_and_jan_fy(self) -> None:
         self.pos.localization.configure("US", {"business_name": "Meridian Burgers LLC", "tax_id": "12-3456789"})
+        self.shift = self.pos.shifts.open_shift(self.cashier, DAY, 0)
         cart = Cart(tax_system="single")
         cart.add_item(self.pos.catalog.get_product("BGR"), 1)  # 12000 @ 5% = 600 tax, 12600 total
         self.assertEqual(cart.cgst_paise, 600)
@@ -89,6 +114,7 @@ class LocalizedSaleAndReturnTests(SaleTestCase):
 
     def test_gb_sale_uses_gbp_vat_and_apr_fy(self) -> None:
         self.pos.localization.configure("GB", {"business_name": "Meridian Kitchen Ltd", "tax_id": "GB123456789"})
+        self.shift = self.pos.shifts.open_shift(self.cashier, DAY, 0)
         cart = Cart(tax_system="single")
         cart.add_item(self.pos.catalog.get_product("BGR"), 1)
         receipt = self.sell(cart, [Tender("card", 12600)], key="gb-card")

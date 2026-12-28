@@ -320,7 +320,7 @@ function showOpenShift(businessDate) {
   const date = h("input", { type: "date", value: businessDate, required: true });
   const float = moneyInput("0");
   draw("till", h("section", { className: "narrow" }, h("h1", {}, "Open a shift"),
-    form("Open shift", [field("Business date", date), field("Cash in drawer (₹)", float)], async () => {
+    form("Open shift", [field("Business date", date), field(`Cash in drawer (${locProfile().currency_symbol})`, float)], async () => {
       await api("/api/shift/open", { business_date: date.value, opening_float_paise: paise(float.value) });
       await showTill();
     })));
@@ -518,7 +518,7 @@ async function showCashMovement() {
   const kind = select(MOVEMENTS);
   const amount = moneyInput();
   const reason = h("input", { type: "text", autocomplete: "off", maxLength: 200, required: true });
-  openDialog("Cash in or out", form("Record", [field("Type", kind), field("Amount (₹)", amount), field("Reason", reason)],
+  openDialog("Cash in or out", form("Record", [field("Type", kind), field(`Amount (${locProfile().currency_symbol})`, amount), field("Reason", reason)],
     async () => {
       await api("/api/cash", { type: kind.value, amount_paise: paise(amount.value), reason: reason.value, idempotency_key: key });
       closeDialog();
@@ -530,7 +530,7 @@ async function showCloseShift() {
   if (ticket.lines.length) throw new Error("Finish or clear the current order first.");
   const counted = moneyInput();
   openDialog("Close shift", h("p", {}, "Count all cash in the drawer. The expected amount shows after you confirm."),
-    form("Close shift", [field("Counted cash (₹)", counted)], async () => {
+    form("Close shift", [field(`Counted cash (${locProfile().currency_symbol})`, counted)], async () => {
       const report = await api("/api/shift/close", { counted_cash_paise: paise(counted.value) });
       openDialog("Shift closed", table(["", "Amount"], [
         [`Sales (${report.sale_count})`, rupees(report.sales_paise)],

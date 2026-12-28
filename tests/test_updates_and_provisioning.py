@@ -282,21 +282,27 @@ class TestOsPlugins(ProvisioningTestCase):
             require_administrators_folder(link)
 
     def test_apply_os_on_windows_checks_the_folders_before_it_opens_them(self) -> None:
-        state = self.work / "state"
+        prov = self.work / "MeridianPOS" / "provisioning"
+        state = prov / "state"
+        other = prov / "other"
         base = ["--config", str(ROOT / "config" / "store_default.ini"), "--db", str(state / "state.db")]
-        command = [*base, "provision-resume", "--apply-os", "--work-dir", str(self.work / "other")]
+        command = [*base, "provision-resume", "--apply-os", "--work-dir", str(other)]
+        outside = ["--config", str(ROOT / "config" / "store_default.ini"), "--db", str(self.work / "data" / "pos.db"), "provision-resume", "--apply-os"]
         with (
             mock.patch.object(OsCommands, "for_this_machine", return_value=OsCommands(platform="win32")),
             mock.patch("meridian_pos.cli.sys.platform", "win32"),
+            mock.patch.dict(os.environ, {"ProgramData": str(self.work)}),
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
+            self.assertEqual(main(outside), 1)
+            self.assertFalse(self.work.exists())
             with mock.patch("meridian_pos.cli.require_administrators_folder", side_effect=PermissionError("open")):
                 self.assertEqual(main(command), 1)
                 self.assertFalse(self.work.exists())
             with mock.patch("meridian_pos.cli.require_administrators_folder") as check:
                 self.assertEqual(main(command), 0)
-                self.assertEqual([call.args[0] for call in check.call_args_list], [state, self.work / "other"])
+                self.assertEqual([call.args[0] for call in check.call_args_list], [state, other])
         close_log_files()
 
     def test_organizational_unit_stays_on_one_line(self) -> None:
