@@ -8,7 +8,7 @@
 
 | Reference Component | MeridianPOS Module | Responsibilities |
 | :--- | :--- | :--- |
-| `McDonalds Provisioning Tool` + `McDonalds-EU` | `meridian_pos.provisioning` | Declarative device profiles (`POS`, `KVS`, `CSO`, `ORB`, `BOS`), ordered plugin pipeline, OS changes behind a dry-run guard, resume after a reboot, domain trust check |
+| Reference Provisioning & Domain Tools | `meridian_pos.provisioning` | Declarative device profiles (`POS`, `KVS`, `CSO`, `ORB`, `BOS`), ordered plugin pipeline, OS changes behind a dry-run guard, resume after a reboot, domain trust check |
 | `GUM/` | `meridian_pos.updates` | HMAC-signed manifests, SHA-256 verification, applicability filtering (role/market/version), staging with rollback, jittered poller, deferral while a shift is open, XML update ledger |
 | `Large_dump/Startup.ps1` + `Newpos61` | `meridian_pos.runtime` | Signed BO sync, diagnostics upload, register (cart, GST, discounts, split payment, shifts, returns, cash, stock), kitchen orders, cashier console, WayStation HTTP(S) server and web console |
 | `Large_dump/FisManTR` + `OKCDriver` | `meridian_pos.peripherals` | Hardware Abstraction Layer (`FiscalDevice`, `PaymentTerminal`, `CashDrawer`, `CustomerDisplay`), X- and Z-reports with GST rate buckets built from register sales, SOD/EOD/FCU update jobs, simulated EFT-POS terminal |

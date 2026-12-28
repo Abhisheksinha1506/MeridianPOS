@@ -1,6 +1,6 @@
 # TODO 04: Device Provisioning & Domain Trust
 
-**Reference Counterpart:** `McDonalds Provisioning Tool/` (`Plugins/`, `Profiles/`) + `McDonalds-EU/` (`Verify_trust.bat`, `GADJoin`)
+**Scope:** OS Provisioning Plugins, Device Profiles, and Domain Trust Verification
 
 ## Current Status
 - `DeviceProfile.from_json_file()`, `ProvisioningEngine`, 6 built-in plugins, `reboot.flag`, and `trust_status.txt` are implemented and tested.

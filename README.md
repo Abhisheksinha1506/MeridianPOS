@@ -2,13 +2,13 @@
 
 # MeridianPOS
 
-**MeridianPOS** is a clean-room, cross-platform Python 3.11+ store-terminal, provisioning, OTA update, fiscal, payment-abstraction, and telemetry platform. Built using **only the Python standard library and SQLite** with **zero external runtime dependencies**, it delivers an end-to-end, crash-safe point-of-sale stack—from cashier register and kitchen displays to signed OTA updates and store-and-forward telemetry.
+**MeridianPOS** is a clean-room, cross-platform Python 3.11+ store-terminal, provisioning, OTA update, fiscal, payment-abstraction, and telemetry platform. Built using **only the Python standard library and SQLite** (plus the `tzdata` timezone package on Windows), it delivers an end-to-end, crash-safe point-of-sale stack—from cashier register and kitchen displays to signed OTA updates and store-and-forward telemetry.
 
 ---
 
 ## Key Capabilities
 
-- **Zero External Dependencies:** Pure Python 3.11+ standard library + SQLite (WAL mode).
+- **Minimal Dependencies:** Pure Python 3.11+ standard library + SQLite (WAL mode) on Linux. Windows also needs `tzdata`, because it has no timezone database of its own.
 - **Multi-Country Localization (`IN`, `US`, `GB`, `EU`):**
   - Select a country in the **Web Console** (**Manager → Store & Country Setup**) or via `meridian-pos store-setup` to dynamically render country-specific store fields (e.g., `GSTIN` for India, `EIN / State Tax ID` + `State` for US, `VAT Registration Number` for UK, `EU VAT ID` for EU).
   - Automatically adapts **currency** (`INR`, `USD`, `GBP`, `EUR`), **tax engine** (`CGST + SGST` split vs. single `Sales Tax` / `VAT`), **financial year** numbering (`Apr–Mar` vs. `Jan–Dec`), **receipt headers**, and **available tenders** (e.g., `UPI` enabled for India).
@@ -78,7 +78,10 @@ MeridianPOS/
 ├── deploy/
 │   ├── Dockerfile                  # Multi-stage test + runtime image
 │   ├── install_linux.sh            # Idempotent systemd Linux installer
-│   ├── make_store_keys.sh          # Private CA, TLS certificates & IDC keys per terminal
+│   ├── install_windows.ps1         # Idempotent PowerShell Windows installer (Scheduled Tasks)
+│   ├── requirements-windows.txt    # Pinned tzdata package for the Windows installer
+│   ├── make_store_keys.sh          # Private CA, TLS certificates & IDC keys per terminal (Linux/macOS)
+│   ├── make_store_keys.ps1         # Private CA, TLS certificates & IDC keys per terminal (Windows)
 │   ├── meridian-*.service, .timer  # WayStation, daily backup, provisioning resume units
 │   └── dr_drill.py                 # Automated disaster recovery drill
 ├── docs/                           # Cover art, architecture specs & roadmap
@@ -91,7 +94,7 @@ MeridianPOS/
 │   ├── runtime/                    # Register, cart, returns, cash, stock, kitchen, console, WayStation
 │   ├── web/                        # Web console (vanilla HTML, CSS, JavaScript)
 │   └── cli.py                      # Unified CLI (`python3 -m meridian_pos`)
-├── tests/                          # 190 automated unit & integration tests
+├── tests/                          # 199 automated unit & integration tests
 ├── Makefile
 └── pyproject.toml
 ```
@@ -186,6 +189,19 @@ sudo deploy/install_linux.sh
 ```
 
 Generate a private CA, per-terminal TLS certificates, and IDC keys with `deploy/make_store_keys.sh`, and run a non-destructive disaster recovery drill with `python3 deploy/dr_drill.py`.
+
+### Windows (PowerShell / Administrator)
+
+```powershell
+.\deploy\install_windows.ps1
+```
+
+Installs to `C:\Program Files\MeridianPOS`, stores config and SQLite data under `C:\ProgramData\MeridianPOS`, adds `meridian-pos.bat` to `PATH`, and registers `MeridianWayStation`, `MeridianBackup`, and `MeridianProvisionResume` Scheduled Tasks. Generate keys on Windows with `.\deploy\make_store_keys.ps1 -OutDir C:\keys POS01=127.0.0.1`.
+
+- **Python:** Install 64-bit Python 3.11 or newer from python.org with "Install Python for all users", which puts it under `C:\Program Files`. The installer stops without it, because the scheduled tasks run Python as SYSTEM and ordinary users must not be able to change it.
+- **Timezone data:** The installer downloads the pinned `tzdata` package from PyPI. Without internet, put the `.whl` file named in `deploy/requirements-windows.txt` in a folder and run `.\deploy\install_windows.ps1 -WheelDir <folder>`.
+- **Permissions:** Only SYSTEM and Administrators can read the config, keys, and database. Run `meridian-pos` commands, including `register`, from an Administrator prompt. The web till needs no special rights.
+- **Status:** Windows support is tested with simulated Windows calls only, not yet on a real Windows machine.
 
 ---
 

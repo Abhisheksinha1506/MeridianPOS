@@ -7,6 +7,7 @@ Which monitor a panel belongs to is a separate setting, see DisplayPlugin.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -86,10 +87,18 @@ def apply_calibration(commands: OsCommands, device: str, matrix: Sequence[float]
     """
     check_touch_device(device)
     values = _text(check_matrix(matrix))
+    kernel_name = device.removeprefix("pointer:")
+    file_name = re.sub(r"[^a-z0-9]+", "-", kernel_name.lower()).strip("-") or "default"
+    if commands.is_windows:
+        target = commands.windows_touch_dir / f"meridian-touch-{file_name}.json"
+        payload = json.dumps({"device": kernel_name, "matrix": [float(v) for v in values]}, indent=2) + "\n"
+        if not commands.apply:
+            return f"Dry run, nothing changed. Would write {target}"
+        commands.windows_touch_dir.mkdir(parents=True, exist_ok=True)
+        target.write_text(payload, encoding="utf-8")
+        return f"Calibration saved in {target} (run tabcal.exe for Windows HID digitizer calibration if needed)"
     set_now = ["xinput", "set-prop", device, X_PROPERTY, *values, "0", "0", "1"]
     # xinput accepts a "pointer:" prefix that is not part of the device's own name.
-    kernel_name = device.removeprefix("pointer:")
-    file_name = re.sub(r"[^a-z0-9]+", "-", kernel_name.lower()).strip("-")
     target = commands.udev_dir / f"99-meridian-touch-{file_name}.rules"
     rule = (
         f'ACTION!="remove", KERNEL=="event[0-9]*", ATTRS{{name}}=="{kernel_name}", '

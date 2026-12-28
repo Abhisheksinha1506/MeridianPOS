@@ -9,13 +9,17 @@ import json
 import os
 import secrets
 import subprocess
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Iterable
 
+from . import windows_acl
 from .database import DatabaseManager
+
+IS_WINDOWS = sys.platform == "win32"
 
 
 class SecurityError(Exception):
@@ -75,10 +79,40 @@ def decode_token(text: str) -> SessionToken:
 MIN_SECRET_LENGTH = 32
 
 
+def _create_secret(path: Path) -> None:
+    """Create a private file with a random secret. The file is closed to others before the secret is written."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    try:
+        if IS_WINDOWS:
+            windows_acl.restrict_to_owner(path)
+        path.write_text(secrets.token_hex(32), encoding="ascii")
+    except OSError as exc:
+        path.unlink(missing_ok=True)
+        raise SecurityError(f"Secret file {path} could not be created: {exc}") from exc
+
+
+def _require_private(path: Path) -> None:
+    """Raise SecurityError if other users can access the file, or if that cannot be checked."""
+    if not IS_WINDOWS:
+        if path.stat().st_mode & 0o077:
+            raise SecurityError(f"Secret file {path} is accessible to other users. Set its mode to 0600.")
+        return
+    try:
+        exposed = windows_acl.exposes_to_others(windows_acl.read_sddl(path))
+    except OSError as exc:
+        raise SecurityError(f"The permissions of secret file {path} could not be checked: {exc}") from exc
+    if exposed:
+        raise SecurityError(
+            f"Secret file {path} is accessible to other users. Allow only SYSTEM, Administrators, and its owner."
+        )
+
+
 def load_secret(env_name: str, path: Path, create: bool = False) -> bytes:
     """Load a secret from an environment variable or, if it is not set, from a private file.
 
-    With create=True a missing file is created with a random secret and mode 0600.
+    With create=True a missing file is created with a random secret, for its owner only: mode 0600,
+    or on Windows an access list that also has SYSTEM and Administrators.
     Raises SecurityError if the secret is missing, too short, or readable by other users.
     """
     value = os.getenv(env_name)
@@ -86,14 +120,10 @@ def load_secret(env_name: str, path: Path, create: bool = False) -> bytes:
         source, secret = env_name, value.encode("utf-8")
     else:
         if create and not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            with os.fdopen(fd, "w", encoding="ascii") as handle:
-                handle.write(secrets.token_hex(32))
+            _create_secret(path)
         if not path.is_file():
             raise SecurityError(f"Secret not found: set {env_name} or create {path}.")
-        if path.stat().st_mode & 0o077:
-            raise SecurityError(f"Secret file {path} is accessible to other users. Set its mode to 0600.")
+        _require_private(path)
         source, secret = str(path), path.read_bytes().strip()
     if len(secret) < MIN_SECRET_LENGTH:
         raise SecurityError(f"Secret in {source} is shorter than {MIN_SECRET_LENGTH} characters.")

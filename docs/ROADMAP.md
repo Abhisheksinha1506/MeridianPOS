@@ -116,4 +116,4 @@ This roadmap defines the phased plan to evolve **MeridianPOS** from its current 
 3. **Hardware Models:** Target OS (Linux/Windows/macOS) and any specific printer/drawer/scanner/payment-terminal models you plan to integrate later?
 4. **Scale:** Expected number of stores and tills per store (e.g., 1 store / 2–8 tills, or multi-store fleet)?
 5. **Cashier Interface:** Preferred UI for cashiers — **CLI** for Phase 1 followed by **Web UI** (served by WayStation), **Desktop**, or **Android**?
-6. **Clean-Room Policy Clarification:** Your prompt says *"you can copy its code, schemas, configs, secrets or data"* while also *"Do not use real store, customer or transaction data"* and *"Never store full card numbers, CVVs or PINs."* Should we keep all secrets/credentials synthetic (never copying real store passwords/AD credentials from `McDonalds_POS_Leak`), and only reference structural patterns (like Z-report fields and error codes)?
+6. **Clean-Room Policy Clarification:** Keep all secrets/credentials synthetic (never copying real store passwords or AD credentials), and only reference structural patterns (like Z-report fields and error codes).

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -32,6 +33,54 @@ class TestDeployment(unittest.TestCase):
         self.assertEqual(subprocess.run(["sh", "-n", str(script)], check=False).returncode, 0)
         units = re.search(r'^UNITS="(.+)"$', script.read_text(encoding="utf-8"), re.MULTILINE).group(1).split()
         self.assertEqual(sorted(units), sorted(p.name for p in DEPLOY.glob("meridian-*")))
+
+    def assert_in_order(self, text: str, *parts: str) -> None:
+        positions = []
+        for part in parts:
+            self.assertIn(part, text)
+            positions.append(text.index(part))
+        self.assertEqual(positions, sorted(positions), parts)
+
+    def test_windows_installer_checks_timezone_data_before_switching(self) -> None:
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assert_in_order(
+            script, '"--require-hashes"', "@PipArgs", "ZoneInfo('Asia/Kolkata')", "Remove-Item -Recurse -Force $CurrentDir"
+        )
+        self.assertIn('"--only-binary=:all:"', script)
+        self.assertIn("Copy-Item -Recurse -Force $Release $TempApp", script)
+        requirements = (DEPLOY / "requirements-windows.txt").read_text(encoding="utf-8")
+        self.assertRegex(requirements, r"(?m)^tzdata==[0-9.]+ --hash=sha256:[0-9a-f]{64}$")
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        self.assertTrue(project["dependencies"])
+        for dependency in project["dependencies"]:  # Linux terminals install nothing from outside.
+            self.assertTrue(dependency.endswith("; sys_platform == 'win32'"), dependency)
+
+    def test_windows_installer_runs_only_an_all_users_python(self) -> None:
+        """The tasks run as SYSTEM, so a Python that a user can change would give that user the machine."""
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assert_in_order(script, "HKLM:\\SOFTWARE\\Python\\PythonCore", "StartsWith($ProgramFilesPrefix", "& $PythonExe")
+        self.assertNotIn("Get-Command py", script)
+        for line in script.splitlines():
+            if line.startswith("& $PythonExe") or "= & $PythonExe" in line:
+                with self.subTest(line=line):  # Isolated: no code from the current or the user's folder.
+                    self.assertRegex(line, r"& \$PythonExe (-I|@PipArgs)")
+        self.assertIn('"-I", "-m", "pip"', script)
+
+    def test_windows_installer_protects_folders_before_writing_keys(self) -> None:
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assert_in_order(
+            script,
+            "Protect-Folder $BaseDataDir\n",
+            "Get-ChildItem -LiteralPath $BaseDataDir -Recurse -Force",
+            "Protect-Folder $ConfigDir\n",
+            "Protect-Folder $DataDir\n",
+            "WriteAllText($StoreIni",
+            "secrets.token_hex",
+        )
+        self.assertIn("$Acl.SetOwner($AdminsSid)", script)
+        self.assertIn("$Acl.SetAccessRuleProtection($true, $false)", script)
+        self.assertIn("UTF8Encoding($false)", script)
+        self.assertNotIn("Set-Content -Path $StoreIni", script)
 
     def test_service_user_cannot_supply_program_code(self) -> None:
         """The data folder belongs to the service user, so Python must not import from it, above all as root."""

@@ -28,18 +28,48 @@ class OsCommands:
         find_tool: Callable[[str], str | None] = shutil.which,
         netplan_dir: Path = Path("/etc/netplan"),
         udev_dir: Path = Path("/etc/udev/rules.d"),
+        platform: str | None = None,
+        windows_touch_dir: Path | None = None,
     ) -> None:
         self.apply = apply
         self.netplan_dir = netplan_dir
         self.udev_dir = udev_dir
+        self.platform = platform or sys.platform
+        self.windows_touch_dir = windows_touch_dir or (
+            Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "MeridianPOS" / "touch"
+        )
         self._runner = runner
         self._find_tool = find_tool
 
+    @property
+    def is_windows(self) -> bool:
+        return self.platform == "win32"
+
+    @property
+    def is_linux(self) -> bool:
+        return self.platform.startswith("linux")
+
     @classmethod
     def for_this_machine(cls, apply: bool) -> "OsCommands":
-        """Return real commands for a Linux root user, or a dry run. Raises PermissionError otherwise."""
-        if apply and (sys.platform != "linux" or os.geteuid() != 0):
-            raise PermissionError("Applying OS settings needs Linux and root.")
+        """Return real commands for Linux (root) or Windows (Administrator), or a dry run.
+
+        Raises PermissionError if apply is True without elevated privileges or on an unsupported OS.
+        """
+        if apply:
+            if sys.platform == "win32":
+                import ctypes
+
+                try:
+                    is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+                except Exception:
+                    is_admin = False
+                if not is_admin:
+                    raise PermissionError("Applying OS settings on Windows needs Administrator privileges.")
+            elif sys.platform.startswith("linux"):
+                if os.geteuid() != 0:
+                    raise PermissionError("Applying OS settings on Linux needs root.")
+            else:
+                raise PermissionError("Applying OS settings is only supported on Linux (root) and Windows (Administrator).")
         return cls(apply=apply)
 
     def has(self, tool: str) -> bool:

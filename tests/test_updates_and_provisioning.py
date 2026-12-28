@@ -247,6 +247,44 @@ class TestOsPlugins(ProvisioningTestCase):
         roles = {DeviceProfile.from_json_file(path).device_role for path in PROFILES.glob("*.json")}
         self.assertEqual(roles, {"POS", "KVS", "ORB", "CSO"})
 
+    def test_windows_provisioning_plugins_and_touch(self) -> None:
+        from meridian_pos.provisioning.touch import apply_calibration
+
+        win_runner = FakeRunner()
+        win_touch_dir = self.work / "win_touch"
+        os_dry = OsCommands(
+            apply=False,
+            runner=win_runner,
+            find_tool=lambda name: f"C:\\Windows\\System32\\{name}.exe",
+            platform="win32",
+            windows_touch_dir=win_touch_dir,
+        )
+        dry_res = ProvisioningEngine(self.db, AuditLogger(self.db), self.work, os_dry).execute(self.profile)
+        self.assertEqual(dry_res.status, "completed")
+        dry_msg = " ".join(s["message"] for s in dry_res.step_results)
+        self.assertIn("netsh interface ip set address", dry_msg)
+        self.assertIn("MeridianWayStation", dry_msg)
+        self.assertEqual(win_runner.commands, [])
+
+        os_real = OsCommands(
+            apply=True,
+            runner=win_runner,
+            find_tool=lambda name: f"C:\\Windows\\System32\\{name}.exe",
+            platform="win32",
+            windows_touch_dir=win_touch_dir,
+        )
+        real_res = ProvisioningEngine(self.db, AuditLogger(self.db), self.work, os_real).execute(self.profile)
+        self.assertEqual(real_res.status, "completed")
+        cmds = [" ".join(c) for c in win_runner.commands]
+        self.assertTrue(any(c.startswith("netsh interface ip set address name=eth0 source=static") for c in cmds))
+        self.assertIn("nltest /sc_verify:store.example", cmds)
+        self.assertIn("schtasks /Query /TN MeridianWayStation", cmds)
+        self.assertTrue((self.work / "display_layout.json").is_file())
+
+        summary = apply_calibration(os_real, "USB Touch", (1.0, 0.0, 0.0, 0.0, 1.0, 0.0))
+        self.assertIn("Calibration saved in", summary)
+        self.assertTrue((win_touch_dir / "meridian-touch-usb-touch.json").is_file())
+
 
 class TestResume(ProvisioningTestCase):
     def test_resume_continues_without_repeating_steps(self) -> None:

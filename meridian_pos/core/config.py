@@ -131,7 +131,8 @@ def load_store_config(config_path: str | Path) -> StoreConfig:
 
     parser = configparser.ConfigParser()
     try:
-        parser.read(path, encoding="utf-8")
+        # Accepts the byte-order mark that Notepad and PowerShell 5.1 can write.
+        parser.read(path, encoding="utf-8-sig")
     except configparser.Error as exc:
         raise ValueError(f"Invalid configuration: {exc}") from exc
     if parser.has_section("receipt") and set(parser.options("receipt")) - {"header"}:

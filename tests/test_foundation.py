@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -24,6 +25,7 @@ from meridian_pos.core import (
     load_secret,
     load_store_config,
 )
+from meridian_pos.core import windows_acl
 
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_SQL = ROOT / "tests" / "fixtures" / "database_v1.sql"
@@ -124,6 +126,86 @@ class TestSecretsAndTokens(TempDirTestCase):
             auth.verify_token(token)
 
 
+class TestWindowsSecrets(TempDirTestCase):
+    """Runs the Windows branch of load_secret on any system, with the Windows calls replaced."""
+
+    PRIVATE = "O:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;OW)"
+    EXPOSED = "O:BAD:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;BU)"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.path = self.tmp / "keys" / "token.key"
+        self.sddl = mock.Mock(return_value=self.PRIVATE)
+        self.icacls = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+        for patch in (
+            mock.patch("meridian_pos.core.security.IS_WINDOWS", True),
+            mock.patch.object(windows_acl, "read_sddl", self.sddl),
+            mock.patch.object(windows_acl.subprocess, "run", self.icacls),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def load(self, create: bool = False) -> bytes:
+        return load_secret("MERIDIAN_UNSET_FOR_TEST", self.path, create=create)
+
+    def test_key_is_restricted_before_the_secret_is_written(self) -> None:
+        sizes = []
+        self.icacls.side_effect = lambda argv, **_: (
+            sizes.append(self.path.stat().st_size) or subprocess.CompletedProcess(argv, 0, "", "")
+        )
+        secret = self.load(create=True)
+        self.assertEqual(sizes, [0])
+        self.path.chmod(0o666)  # Windows always reports this mode.
+        self.assertEqual(self.load(), secret)
+        argv = self.icacls.call_args.args[0]
+        self.assertIn("/inheritance:r", argv)
+        self.assertEqual([a for a in argv if a.startswith("*")], ["*S-1-5-18:F", "*S-1-5-32-544:F", "*S-1-3-4:F"])
+
+    def test_exposed_or_unreadable_permissions_are_refused(self) -> None:
+        self.load(create=True)
+        self.sddl.return_value = self.EXPOSED
+        with self.assertRaisesRegex(SecurityError, "accessible to other users"):
+            self.load()
+        self.sddl.side_effect = OSError("access denied")
+        with self.assertRaisesRegex(SecurityError, "could not be checked"):
+            self.load()
+
+    def test_failed_restriction_leaves_no_file(self) -> None:
+        failures = (
+            {"return_value": subprocess.CompletedProcess([], 5, "", "denied")},
+            {"side_effect": subprocess.TimeoutExpired("icacls", 1)},
+        )
+        for failure in failures:
+            with self.subTest(failure=failure):
+                self.icacls.configure_mock(**failure)
+                with self.assertRaises(SecurityError):
+                    self.load(create=True)
+                self.assertFalse(self.path.exists())
+        self.icacls.configure_mock(side_effect=None, return_value=subprocess.CompletedProcess([], 0, "", ""))
+        self.sddl.return_value = self.EXPOSED  # icacls reports success, but the file is still open to others.
+        with self.assertRaises(SecurityError):
+            self.load(create=True)
+        self.assertFalse(self.path.exists())
+
+    def test_access_list_check(self) -> None:
+        user = "S-1-5-21-1-2-3-1001"
+        for sddl, exposed in (
+            (self.PRIVATE, False),
+            ("O:BAG:SYD:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)", False),
+            (f"O:{user}D:P(A;;FA;;;{user})(A;;FA;;;SY)", False),
+            ("O:BAD:P(D;;FA;;;WD)(A;;FA;;;BA)", False),
+            (self.EXPOSED, True),
+            ("O:BAD:(A;;FR;;;WD)", True),
+            (f"O:BAD:P(A;;FA;;;BA)(A;;FR;;;{user})", True),
+            ("O:BAD:NO_ACCESS_CONTROL", True),
+            ("O:BA", True),
+            ("", True),
+            ('O:BAD:(XA;;FR;;;BA;(@User.x == "(1)"))', True),
+        ):
+            with self.subTest(sddl=sddl):
+                self.assertEqual(windows_acl.exposes_to_others(sddl), exposed)
+
+
 class TestConfigValidation(TempDirTestCase):
     def load_with(self, old: str, new: str):
         text = CONFIG_PATH.read_text(encoding="utf-8")
@@ -143,6 +225,12 @@ class TestConfigValidation(TempDirTestCase):
         ):
             with self.subTest(new=new), self.assertRaises(ValueError):
                 self.load_with(old, new)
+
+    def test_byte_order_mark_is_accepted(self) -> None:
+        """Notepad and PowerShell 5.1 can put a byte-order mark at the start of the file."""
+        path = self.tmp / "store.ini"
+        path.write_bytes(b"\xef\xbb\xbf" + CONFIG_PATH.read_bytes())
+        self.assertEqual(load_store_config(path), load_store_config(CONFIG_PATH))
 
     def test_data_path_that_is_a_file_is_refused(self) -> None:
         blocker = self.tmp / "file"
