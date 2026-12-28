@@ -15,6 +15,7 @@ _INTERFACE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,14}")
 _OUTPUT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # No quotes, wildcards, or control characters: the name is also written into a udev rule.
 _TOUCH_DEVICE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:,()/+-]{0,99}")
+_ORGANIZATIONAL_UNIT = re.compile(r"[^\x00-\x1f\x7f]{0,1024}")  # One line: it is written into a status file.
 _DOMAIN = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+")
 
 
@@ -129,6 +130,7 @@ class DeviceProfile:
                 check_touch_device(display.touch_device)
         if domain and domain.enabled:
             _check_name(_DOMAIN, domain.domain_name, "domain")
+            _check_name(_ORGANIZATIONAL_UNIT, domain.organizational_unit, "organizational unit")
         tasks = sorted(
             [ProvisioningTask(**t) for t in raw.get("tasks", [])],
             key=lambda t: t.order,

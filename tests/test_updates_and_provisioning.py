@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
+import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from meridian_pos.cli import main
 from meridian_pos.core import AuditLogger, DatabaseManager, SecurityError
 from meridian_pos.provisioning import DeviceProfile, OsCommands, ProvisioningEngine, ProvisioningPlugin
+from meridian_pos.provisioning.os_commands import require_root_folder
 from meridian_pos.updates import UpdateManager, UpdatePackage, UpdatePoller, UpdateStatus, sign_updates
 
-from .support import ROOT, SaleTestCase
+from .support import ROOT, SaleTestCase, close_log_files
 
 KEY = b"synthetic-update-key-0123456789abc"
 PROFILES = ROOT / "config" / "profiles"
@@ -195,6 +201,64 @@ class TestOsPlugins(ProvisioningTestCase):
                 with self.subTest(platform=platform), self.assertRaises(PermissionError):
                     OsCommands.for_this_machine(apply=True)
         self.assertFalse(OsCommands.for_this_machine(apply=False).apply)
+
+    def test_root_uses_only_folders_that_root_controls(self) -> None:
+        """Another user could put a link or a forged run into a folder that is not root's own."""
+        root, user = 0, 1000
+        safe = {"/": (root, 0o755), "/var": (root, 0o755), "/var/state": (root, 0o755)}
+
+        def check(changes: dict[str, tuple[int, int]], folder: str = "/var/state") -> None:
+            known = {**safe, **changes}
+
+            def fake_lstat(path: Path) -> os.stat_result:
+                if path.as_posix() not in known:
+                    raise FileNotFoundError(path)
+                uid, mode = known[path.as_posix()]
+                return os.stat_result((stat.S_IFDIR | mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
+
+            with mock.patch.object(Path, "lstat", fake_lstat), mock.patch.object(Path, "resolve", lambda path: path):
+                require_root_folder(Path(folder))
+
+        check({})
+        check({}, "/var/state/not-there-yet")
+        for changes in ({"/var/state": (user, 0o755)}, {"/var/state": (root, 0o775)}, {"/var": (root, 0o1777)}):
+            with self.subTest(changes=changes), self.assertRaises(PermissionError):
+                check(changes)
+
+    @unittest.skipIf(sys.platform == "win32", "links need extra rights on Windows")
+    def test_root_folder_must_not_be_a_link(self) -> None:
+        self.work.mkdir()
+        link = self.work / "link"
+        link.symlink_to("/")
+        with self.assertRaisesRegex(PermissionError, "link"):
+            require_root_folder(link)
+
+    def test_apply_os_checks_the_folders_before_it_opens_them(self) -> None:
+        state = self.work / "state"
+        base = ["--config", str(ROOT / "config" / "store_default.ini"), "--db", str(state / "state.db")]
+        touch = [*base, "touch-calibrate", "--device", "Panel", "--reset", "--apply-os"]
+        resume = [*base, "provision-resume", "--apply-os", "--work-dir", str(self.work / "other")]
+        with (
+            mock.patch.object(OsCommands, "for_this_machine", return_value=OsCommands(platform="linux")),
+            mock.patch("sys.platform", "linux"),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            with mock.patch("meridian_pos.cli.require_root_folder", side_effect=PermissionError("not root's")) as check:
+                self.assertEqual(main(touch), 1)
+                self.assertFalse(self.work.exists())
+            with mock.patch("meridian_pos.cli.require_root_folder") as check:
+                self.assertEqual(main(resume), 0)
+                self.assertEqual([call.args[0] for call in check.call_args_list], [state, self.work / "other"])
+                self.assertEqual(main(touch), 0)
+        close_log_files()
+        self.assertTrue((state / "logs" / "meridian_pos.log").is_file())  # Not in log_dir, which another user owns.
+
+    def test_organizational_unit_stays_on_one_line(self) -> None:
+        raw = json.loads((PROFILES / "sample_kvs.json").read_text(encoding="utf-8"))
+        raw["domain"]["organizational_unit"] = "OU=KVS\nTRUST_VERIFIED"
+        with self.assertRaisesRegex(ValueError, "organizational unit"):
+            DeviceProfile.from_dict(raw)
 
     def test_network_manager_commands(self) -> None:
         self.assertEqual(self.engine().execute(self.profile).status, "completed")

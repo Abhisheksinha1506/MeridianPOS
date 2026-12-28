@@ -9,6 +9,8 @@ set -eu
 APP_DIR=/opt/meridian-pos
 CONFIG_DIR=/etc/meridian-pos
 DATA_DIR=/var/lib/meridian-pos
+# State of OS provisioning, which runs as root. The service user can read it but not change it.
+STATE_DIR=/var/lib/meridian-pos-provisioning
 UNIT_DIR=/etc/systemd/system
 SERVICE_USER=meridian
 UNITS="meridian-waystation.service meridian-backup.service meridian-backup.timer meridian-provision-resume.service"
@@ -40,6 +42,7 @@ fi
 install -d -m 0755 "$APP_DIR" "$APP_DIR/releases"
 install -d -m 0750 -o root -g "$SERVICE_USER" "$CONFIG_DIR"
 install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_DIR"
+install -d -m 0755 -o root -g root "$STATE_DIR"
 
 # Copy the new release completely, then switch the link to it in one step.
 RELEASE="$APP_DIR/releases/$(date +%Y%m%d-%H%M%S)-$$"
@@ -76,20 +79,22 @@ set -eu
 # The safe path keeps Python from importing code out of the current folder, which matters most for root.
 export PYTHONSAFEPATH=1 PYTHONPATH=/opt/meridian-pos/app PYTHONDONTWRITEBYTECODE=1
 apply_os=no
+database=/var/lib/meridian-pos/meridian_pos.db
 for argument in "$@"; do
-    if [ "$argument" = --apply-os ]; then apply_os=yes; fi
+    if [ "$argument" = --apply-os ]; then
+        # Root must not open files in the service user's folder.
+        apply_os=yes
+        database=/var/lib/meridian-pos-provisioning/state.db
+    fi
 done
-set -- /usr/bin/python3 -m meridian_pos --config /etc/meridian-pos/store.ini --db /var/lib/meridian-pos/meridian_pos.db "$@"
+set -- /usr/bin/python3 -m meridian_pos --config /etc/meridian-pos/store.ini --db "$database" "$@"
 if [ "$(id -u)" -ne 0 ]; then
     exec "$@"
 fi
 if [ "$apply_os" = no ]; then
     exec runuser -u meridian -- "$@"
 fi
-status=0
-"$@" || status=$?
-chown -R meridian:meridian /var/lib/meridian-pos
-exit "$status"
+exec "$@"
 WRAPPER
 chmod 0755 /usr/local/bin/meridian-pos
 

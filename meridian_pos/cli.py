@@ -22,7 +22,7 @@ from .peripherals.fiscal_manager import FiscalManager, z_report_as_dict
 from .peripherals.payment_driver import SimulatedPaymentTerminal
 from .provisioning.engine import ProvisioningEngine, ProvisioningResult
 from .provisioning.models import DeviceProfile
-from .provisioning.os_commands import OsCommands
+from .provisioning.os_commands import OsCommands, require_root_folder
 from .provisioning.touch import IDENTITY, apply_calibration
 from .runtime.boot_sync import BootSynchronizer, sign_store_share
 from .runtime.catalog import CatalogRepository
@@ -145,10 +145,14 @@ def main(argv: list[str] | None = None) -> int:
         config = load_store_config(args.config)
         if args.command == "restore":  # Runs without opening the possibly damaged database.
             return _restore(args)
+        log_dir = Path(config.log_dir)
+        if getattr(args, "apply_os", False):
+            _check_elevated_folders(args)
+            log_dir = _data_dir(args) / "logs"  # log_dir belongs to the service user.
         db = DatabaseManager(args.db)
         try:
             audit = AuditLogger(db)
-            configure_file_logging(Path(config.log_dir))
+            configure_file_logging(log_dir)
             return COMMANDS[args.command](args, config, db, audit)
         finally:
             db.close()
@@ -160,6 +164,19 @@ def main(argv: list[str] | None = None) -> int:
 def _data_dir(args: argparse.Namespace) -> Path:
     """Return the folder that holds the database and all other state."""
     return Path(args.db).parent
+
+
+def _check_elevated_folders(args: argparse.Namespace) -> None:
+    """Before root opens any file, check that no other user can change the folders. Raises PermissionError.
+
+    On Windows the installer closes the data folder to everyone except SYSTEM and Administrators.
+    """
+    OsCommands.for_this_machine(apply=True)  # Reports missing rights first.
+    if not sys.platform.startswith("linux"):
+        return
+    require_root_folder(_data_dir(args))
+    if getattr(args, "work_dir", None):
+        require_root_folder(Path(args.work_dir))
 
 
 def _token_secret(args: argparse.Namespace) -> bytes:

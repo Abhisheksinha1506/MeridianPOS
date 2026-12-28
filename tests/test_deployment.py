@@ -90,6 +90,17 @@ class TestDeployment(unittest.TestCase):
                     with self.subTest(path=path.name):
                         self.assertIn("PYTHONSAFEPATH=1", line)
         resume = (DEPLOY / "meridian-provision-resume.service").read_text(encoding="utf-8")
+        installer = (DEPLOY / "install_linux.sh").read_text(encoding="utf-8")
+        # Root keeps its provisioning state in its own folder and never opens the service user's folder.
+        state = "/var/lib/meridian-pos-provisioning"
+        self.assertNotIn("/var/lib/meridian-pos/", resume)
+        self.assertIn(f"ConditionPathExists={state}/provisioning/reboot.flag\n", resume)
+        self.assertIn(f"--db {state}/state.db provision-resume --apply-os\n", resume)
+        self.assertIn(f"STATE_DIR={state}\n", installer)
+        self.assertIn('install -d -m 0755 -o root -g root "$STATE_DIR"\n', installer)
+        self.assertIn(f"database={state}/state.db\n", installer)
+        for text in (resume, installer):
+            self.assertNotRegex(text, r"chown -R meridian")
         self.assertNotIn("User=", resume)
         self.assertIn("WorkingDirectory=/\n", resume)
         self.assertIn("After=network-online.target NetworkManager.service", resume)

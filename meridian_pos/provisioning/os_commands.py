@@ -18,6 +18,24 @@ def _run(argv: list[str]) -> "subprocess.CompletedProcess[str]":
     return subprocess.run(argv, capture_output=True, text=True, timeout=COMMAND_TIMEOUT_SEC, check=False)
 
 
+def require_root_folder(folder: Path) -> None:
+    """Raise PermissionError unless only root can change the folder and every folder above it.
+
+    Root trusts the files in it. Anyone else who can write there could add a link or a forged run.
+    A folder that does not exist yet is accepted if its existing parents are safe.
+    """
+    path = folder.absolute()
+    if path.resolve() != path:
+        raise PermissionError(f"{path} contains a link. Give the real folder.")
+    for part in (path, *path.parents):
+        try:
+            status = part.lstat()
+        except FileNotFoundError:
+            continue
+        if status.st_uid != 0 or status.st_mode & 0o022:
+            raise PermissionError(f"Root cannot keep provisioning state in {path}: other users can change {part}.")
+
+
 class OsCommands:
     """Runs commands only when apply is True. Plugins must check apply before any change."""
 
