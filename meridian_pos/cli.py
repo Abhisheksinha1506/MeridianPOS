@@ -240,7 +240,9 @@ def _check_elevated_folders(args: argparse.Namespace) -> None:
         allowed = _windows_provisioning_dir().absolute().resolve()
         for folder in folders:
             if not folder.absolute().resolve().is_relative_to(allowed):
-                raise PermissionError(f"On Windows, --apply-os only uses {allowed}.")
+                raise PermissionError(
+                    f"Provisioning state cannot be kept in {folder}: other users can use folders outside {allowed}."
+                )
         for folder in folders:
             require_administrators_folder(folder)
         return
