@@ -240,7 +240,7 @@ class RegisterConsole(cmd.Cmd):
         discount = _parse_discount(amount)
         if target != "order" and target not in self._cart.items:
             raise ValueError(f"{target} is not in the cart.")
-        if token.role not in APPROVERS and self._approval is None:
+        if token.role not in APPROVERS:  # Each discount needs its own approval, also a changed one.
             if not approver:
                 raise ValueError(f"A discount needs a supervisor. Usage: {usage}")
             self._approval = self._supervisor_login(approver[0])

@@ -154,7 +154,7 @@ terminal.refund = refund_then_die
 pos.returns.return_items(token, shift, sale.invoice_no, {{"QSR-BGR-01": 1}}, "x", "r")
 """
             result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
-            self.assertEqual(result.returncode, -9, result.stderr)
+            self.assertIn(result.returncode, (-9, 9), result.stderr)  # Windows reports 9.
             terminal = SimulatedPaymentTerminal(state_path=Path(tmp) / "terminal.json")
             db = DatabaseManager(Path(tmp) / "pos.db")
             try:

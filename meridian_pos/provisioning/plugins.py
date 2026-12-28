@@ -13,6 +13,7 @@ from .models import DeviceProfile, NetworkConfig
 from .os_commands import OsCommands
 
 SERVICE_NAME = "meridian-waystation.service"
+WINDOWS_TASK_NAME = "MeridianWayStation"
 REBOOT_FLAG = "reboot.flag"
 BOOT_ID_FILE = Path("/proc/sys/kernel/random/boot_id")  # Linux only: changes at each boot.
 
@@ -61,6 +62,8 @@ class NetworkPlugin(ProvisioningPlugin):
         network.validate()
         ctx.applied_settings["ip_address"] = network.ip_address
         ctx.applied_settings["subnet_mask"] = network.subnet_mask
+        if ctx.os.is_windows:
+            return self._apply_windows(ctx, network)
         connection = f"meridian-{network.interface_name}"
         settings = ["ipv4.method", "auto"]
         if not network.dhcp:
@@ -79,6 +82,37 @@ class NetworkPlugin(ProvisioningPlugin):
             self._apply_netplan(ctx.os, network)
         else:
             raise RuntimeError("Neither nmcli nor netplan is installed.")
+        return f"Configured {network.interface_name} ({'DHCP' if network.dhcp else network.ip_address})"
+
+    @staticmethod
+    def _apply_windows(ctx: ProvisioningContext, network: NetworkConfig) -> str:
+        if network.dhcp:
+            cmds = [
+                ["netsh", "interface", "ip", "set", "address", f"name={network.interface_name}", "source=dhcp"],
+                ["netsh", "interface", "ip", "set", "dns", f"name={network.interface_name}", "source=dhcp"],
+            ]
+        else:
+            cmds = [
+                [
+                    "netsh", "interface", "ip", "set", "address",
+                    f"name={network.interface_name}", "source=static",
+                    f"addr={network.ip_address}", f"mask={network.subnet_mask}", f"gateway={network.gateway}",
+                ],
+                [
+                    "netsh", "interface", "ip", "set", "dns",
+                    f"name={network.interface_name}", "source=static", f"addr={network.dns_servers[0]}",
+                ],
+            ]
+            for idx, dns in enumerate(network.dns_servers[1:], start=2):
+                cmds.append(
+                    ["netsh", "interface", "ip", "add", "dns", f"name={network.interface_name}", f"addr={dns}", f"index={idx}"]
+                )
+        if not ctx.os.apply:
+            return f"Dry run, nothing changed. Would run: {'; '.join(' '.join(c) for c in cmds)}"
+        if not ctx.os.has("netsh"):
+            raise RuntimeError("netsh is not installed.")
+        for cmd in cmds:
+            ctx.os.run(*cmd)
         return f"Configured {network.interface_name} ({'DHCP' if network.dhcp else network.ip_address})"
 
     @staticmethod
@@ -142,6 +176,25 @@ class DisplayPlugin(ProvisioningPlugin):
             return "No display overrides configured"
         summary = ", ".join(f"{d.name}:{d.width}x{d.height}" for d in displays)
         ctx.applied_settings["displays"] = summary
+        if ctx.os.is_windows:
+            target = ctx.work_dir / "display_layout.json"
+            if not ctx.os.apply:
+                return f"Dry run, nothing changed. Would write Windows display layout to {target}: {summary}"
+            ctx.work_dir.mkdir(parents=True, exist_ok=True)
+            payload = [
+                {
+                    "name": d.name,
+                    "width": d.width,
+                    "height": d.height,
+                    "offset_x": d.offset_x,
+                    "offset_y": d.offset_y,
+                    "is_primary": d.is_primary,
+                    "touch_device": d.touch_device,
+                }
+                for d in displays
+            ]
+            target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            return f"Wrote Windows display layout to {target}: {summary}"
         command = ["xrandr"]
         for d in displays:
             command += ["--output", d.name, "--mode", f"{d.width}x{d.height}", "--pos", f"{d.offset_x}x{d.offset_y}"]
@@ -191,14 +244,17 @@ class DomainTrustPlugin(ProvisioningPlugin):
             ctx.request_reboot(f"Domain settings recorded for {dom.domain_name}")
             return f"Dry run, trust for {dom.domain_name} was not checked"
         try:
-            joined = [
-                line.split(":", 1)[1].strip().lower()
-                for line in ctx.os.run("realm", "list").splitlines()
-                if line.strip().startswith("domain-name:")
-            ]
-            if dom.domain_name.lower() not in joined:
-                raise RuntimeError(f"This machine is not joined to {dom.domain_name}.")
-            ctx.os.run("adcli", "testjoin", f"--domain={dom.domain_name}")
+            if ctx.os.is_windows:
+                ctx.os.run("nltest", f"/sc_verify:{dom.domain_name}")
+            else:
+                joined = [
+                    line.split(":", 1)[1].strip().lower()
+                    for line in ctx.os.run("realm", "list").splitlines()
+                    if line.strip().startswith("domain-name:")
+                ]
+                if dom.domain_name.lower() not in joined:
+                    raise RuntimeError(f"This machine is not joined to {dom.domain_name}.")
+                ctx.os.run("adcli", "testjoin", f"--domain={dom.domain_name}")
         except (RuntimeError, OSError):
             self._write_status(ctx, "TRUST_FAILED")
             raise
@@ -227,6 +283,12 @@ class ServiceOrchestrationPlugin(ProvisioningPlugin):
     name = "services"
 
     def apply(self, ctx: ProvisioningContext) -> str:
+        if ctx.os.is_windows:
+            if not ctx.os.apply:
+                return f"Dry run, {WINDOWS_TASK_NAME} was not checked"
+            ctx.os.run("schtasks", "/Query", "/TN", WINDOWS_TASK_NAME)
+            ctx.applied_settings["services_state"] = "enabled"
+            return f"{WINDOWS_TASK_NAME} is registered"
         if not ctx.os.apply:
             return f"Dry run, {SERVICE_NAME} was not checked"
         ctx.os.run("systemctl", "is-enabled", SERVICE_NAME)

@@ -19,6 +19,8 @@ from meridian_pos.peripherals import FiscalManager, PeripheralError
 from meridian_pos.runtime import Cart, CatalogRepository, SaleService, ShiftManager
 from meridian_pos.transfer import IDCTargetServer, IDCTransferClient
 
+from .support import close_log_files
+
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "store_default.ini"
 LEGACY_SQL = Path(__file__).resolve().parent / "fixtures" / "database_v1.sql"
 DAY_1 = "2026-12-27"
@@ -254,6 +256,7 @@ class TestCli(unittest.TestCase):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                     code = main(["--config", str(cfg_path), "--db", str(Path(tmp) / "pos.db"), *args])
+                close_log_files()
                 return code, out.getvalue()
 
             self.assertEqual(run("fiscal-eod", "--date", DAY_1)[0], 1)

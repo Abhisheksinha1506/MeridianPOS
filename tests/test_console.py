@@ -13,6 +13,8 @@ from meridian_pos.cli import main
 from meridian_pos.core import DatabaseManager, Role, load_store_config
 from meridian_pos.runtime import RegisterConsole, build_services
 
+from .support import close_log_files
+
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "store_default.ini"
 SECRET = b"console-test-secret-0123456789abcdef"
 PASSWORD = "synth-pass-1"
@@ -121,6 +123,11 @@ class TestRegisterConsole(ConsoleTestCase):
         self.assertIn("Error: A discount needs a supervisor", self.run_line("discount order 10%"))
         self.assertIn("not authorized", self.run_line("discount order 10% cashier1"))
         self.assertIn("INR 113.40", self.run_line("discount order 10% boss1"))
+        # The approval was for 10%. A cashier cannot use it for a larger discount.
+        self.assertIn("Error: A discount needs a supervisor", self.run_line("discount order 90%"))
+        with mock.patch.object(self.console, "read_password", return_value="wrong"):
+            self.assertIn("Error: ", self.run_line("discount order 90% boss1"))
+        self.assertIn("TOTAL INR 113.40", self.run_line("cart").replace("  ", " "))
         for line in ("discount order 7.555% boss1", "discount NOPE 10 boss1", "discount order x% boss1", "pay card"):
             self.assertTrue(self.run_line(line).startswith("Error: "), line)
         out = self.run_line("pay card 10000 cash 2000")
@@ -176,6 +183,7 @@ class TestUserCommands(unittest.TestCase):
             mock.patch("sys.stdin", io.StringIO(stdin)),
         ):
             code = main(["--config", str(CONFIG_PATH), "--db", str(self.db_path), *args])
+        close_log_files()
         return code, out.getvalue(), err.getvalue()
 
     def test_first_user_must_be_admin_and_later_users_need_admin(self) -> None:

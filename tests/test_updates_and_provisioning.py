@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
+import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from meridian_pos.cli import main
 from meridian_pos.core import AuditLogger, DatabaseManager, SecurityError
 from meridian_pos.provisioning import DeviceProfile, OsCommands, ProvisioningEngine, ProvisioningPlugin
+from meridian_pos.provisioning.os_commands import require_root_folder
 from meridian_pos.updates import UpdateManager, UpdatePackage, UpdatePoller, UpdateStatus, sign_updates
 
-from .support import ROOT, SaleTestCase
+from .support import ROOT, SaleTestCase, close_log_files
 
 KEY = b"synthetic-update-key-0123456789abc"
 PROFILES = ROOT / "config" / "profiles"
@@ -172,6 +178,7 @@ class ProvisioningTestCase(unittest.TestCase):
             runner=runner or self.runner,
             find_tool=lambda name: f"/usr/bin/{name}" if name in tools else None,
             netplan_dir=self.work / "netplan",
+            platform="linux",
         )
         return ProvisioningEngine(self.db, AuditLogger(self.db), self.work, os_commands)
 
@@ -190,10 +197,88 @@ class TestOsPlugins(ProvisioningTestCase):
 
     def test_apply_os_needs_linux_and_root(self) -> None:
         for platform, uid in (("darwin", 0), ("linux", 1000)):
-            with mock.patch("sys.platform", platform), mock.patch("os.geteuid", return_value=uid):
+            with mock.patch("sys.platform", platform), mock.patch("os.geteuid", return_value=uid, create=True):
                 with self.subTest(platform=platform), self.assertRaises(PermissionError):
                     OsCommands.for_this_machine(apply=True)
         self.assertFalse(OsCommands.for_this_machine(apply=False).apply)
+
+    def test_root_uses_only_folders_that_root_controls(self) -> None:
+        """Another user could put a link or a forged run into a folder that is not root's own."""
+        root, user = 0, 1000
+        safe = {"/": (root, 0o755), "/var": (root, 0o755), "/var/state": (root, 0o755)}
+
+        def check(changes: dict[str, tuple[int, int]], folder: str = "/var/state") -> None:
+            known = {**safe, **changes}
+
+            def fake_lstat(path: Path) -> os.stat_result:
+                name = path.as_posix().removeprefix(path.drive)  # Windows adds a drive to "/var".
+                if name not in known:
+                    raise FileNotFoundError(path)
+                uid, mode = known[name]
+                return os.stat_result((stat.S_IFDIR | mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
+
+            with mock.patch.object(Path, "lstat", fake_lstat), mock.patch.object(Path, "resolve", lambda path: path):
+                require_root_folder(Path(folder))
+
+        check({})
+        check({}, "/var/state/not-there-yet")
+        for changes in ({"/var/state": (user, 0o755)}, {"/var/state": (root, 0o775)}, {"/var": (root, 0o1777)}):
+            with self.subTest(changes=changes), self.assertRaises(PermissionError):
+                check(changes)
+
+    @unittest.skipIf(sys.platform == "win32", "links need extra rights on Windows")
+    def test_root_folder_must_not_be_a_link(self) -> None:
+        self.work.mkdir()
+        link = self.work / "link"
+        link.symlink_to("/")
+        with self.assertRaisesRegex(PermissionError, "link"):
+            require_root_folder(link)
+
+    def test_apply_os_checks_the_folders_before_it_opens_them(self) -> None:
+        state = self.work / "state"
+        base = ["--config", str(ROOT / "config" / "store_default.ini"), "--db", str(state / "state.db")]
+        touch = [*base, "touch-calibrate", "--device", "Panel", "--reset", "--apply-os"]
+        resume = [*base, "provision-resume", "--apply-os", "--work-dir", str(self.work / "other")]
+        with (
+            mock.patch.object(OsCommands, "for_this_machine", return_value=OsCommands(platform="linux")),
+            mock.patch("sys.platform", "linux"),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            with mock.patch("meridian_pos.cli.require_root_folder", side_effect=PermissionError("not root's")) as check:
+                self.assertEqual(main(touch), 1)
+                self.assertFalse(self.work.exists())
+            with mock.patch("meridian_pos.cli.require_root_folder") as check:
+                self.assertEqual(main(resume), 0)
+                self.assertEqual([call.args[0] for call in check.call_args_list], [state, self.work / "other"])
+                self.assertEqual(main(touch), 0)
+        close_log_files()
+        self.assertTrue((state / "logs" / "meridian_pos.log").is_file())  # Not in log_dir, which another user owns.
+
+    def test_organizational_unit_stays_on_one_line(self) -> None:
+        raw = json.loads((PROFILES / "sample_kvs.json").read_text(encoding="utf-8"))
+        raw["domain"]["organizational_unit"] = "OU=KVS\nTRUST_VERIFIED"
+        with self.assertRaisesRegex(ValueError, "organizational unit"):
+            DeviceProfile.from_dict(raw)
+
+    def test_windows_tools_run_by_full_path(self) -> None:
+        def system_tool(name: str) -> Path:
+            if name != "netsh":
+                raise FileNotFoundError(name)
+            return Path("/System32/netsh.exe")
+
+        done = subprocess.CompletedProcess([], 0, "", "")
+        with (
+            mock.patch("sys.platform", "win32"),
+            mock.patch("meridian_pos.provisioning.os_commands.system_tool", system_tool),
+            mock.patch("meridian_pos.provisioning.os_commands.subprocess.run", return_value=done) as run,
+        ):
+            commands = OsCommands(apply=True)
+            commands.run("netsh", "interface")
+            self.assertEqual(run.call_args.args[0], [str(Path("/System32/netsh.exe")), "interface"])
+            self.assertEqual((commands.has("netsh"), commands.has("nltest")), (True, False))
+            with self.assertRaises(FileNotFoundError):
+                commands.run("nltest")
 
     def test_network_manager_commands(self) -> None:
         self.assertEqual(self.engine().execute(self.profile).status, "completed")
@@ -218,7 +303,8 @@ class TestOsPlugins(ProvisioningTestCase):
         self.assertEqual(self.engine(tools=("netplan", "xrandr")).execute(self.profile).status, "completed")
         written = target.read_text(encoding="utf-8")
         self.assertIn('addresses: ["192.0.2.21/24"]', written)
-        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        if os.name == "posix":
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
         self.assertIn("netplan apply", self.lines())
         target.write_text("old", encoding="utf-8")
         failing = FakeRunner(failures=("netplan generate",))
@@ -246,6 +332,44 @@ class TestOsPlugins(ProvisioningTestCase):
     def test_all_profiles_load(self) -> None:
         roles = {DeviceProfile.from_json_file(path).device_role for path in PROFILES.glob("*.json")}
         self.assertEqual(roles, {"POS", "KVS", "ORB", "CSO"})
+
+    def test_windows_provisioning_plugins_and_touch(self) -> None:
+        from meridian_pos.provisioning.touch import apply_calibration
+
+        win_runner = FakeRunner()
+        win_touch_dir = self.work / "win_touch"
+        os_dry = OsCommands(
+            apply=False,
+            runner=win_runner,
+            find_tool=lambda name: f"C:\\Windows\\System32\\{name}.exe",
+            platform="win32",
+            windows_touch_dir=win_touch_dir,
+        )
+        dry_res = ProvisioningEngine(self.db, AuditLogger(self.db), self.work, os_dry).execute(self.profile)
+        self.assertEqual(dry_res.status, "completed")
+        dry_msg = " ".join(s["message"] for s in dry_res.step_results)
+        self.assertIn("netsh interface ip set address", dry_msg)
+        self.assertIn("MeridianWayStation", dry_msg)
+        self.assertEqual(win_runner.commands, [])
+
+        os_real = OsCommands(
+            apply=True,
+            runner=win_runner,
+            find_tool=lambda name: f"C:\\Windows\\System32\\{name}.exe",
+            platform="win32",
+            windows_touch_dir=win_touch_dir,
+        )
+        real_res = ProvisioningEngine(self.db, AuditLogger(self.db), self.work, os_real).execute(self.profile)
+        self.assertEqual(real_res.status, "completed")
+        cmds = [" ".join(c) for c in win_runner.commands]
+        self.assertTrue(any(c.startswith("netsh interface ip set address name=eth0 source=static") for c in cmds))
+        self.assertIn("nltest /sc_verify:store.example", cmds)
+        self.assertIn("schtasks /Query /TN MeridianWayStation", cmds)
+        self.assertTrue((self.work / "display_layout.json").is_file())
+
+        summary = apply_calibration(os_real, "USB Touch", (1.0, 0.0, 0.0, 0.0, 1.0, 0.0))
+        self.assertIn("Calibration saved in", summary)
+        self.assertTrue((win_touch_dir / "meridian-touch-usb-touch.json").is_file())
 
 
 class TestResume(ProvisioningTestCase):

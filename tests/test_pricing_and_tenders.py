@@ -171,7 +171,7 @@ pos.sales.complete_sale(token, pos.shifts.open_shift(token, "{DAY}", 0), cart, [
                         before_commit_hook=lambda: os.kill(os.getpid(), 9))
 """
             result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
-            self.assertEqual(result.returncode, -9, result.stderr)
+            self.assertIn(result.returncode, (-9, 9), result.stderr)  # Windows reports 9.
 
             terminal = SimulatedPaymentTerminal(state_path=Path(tmp) / "terminal.json")
             self.assertEqual(len(terminal.open_references()), 1)

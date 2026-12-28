@@ -1,0 +1,173 @@
+# Installs MeridianPOS on a temporary Windows machine and runs the tests there.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  APP: C:\Program Files\MeridianPOS\app
+  BAT: C:\Program Files\MeridianPOS\bin\meridian-pos.bat
+  STORE: C:\ProgramData\MeridianPOS
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer refuses to run without an all-users Python
+        shell: powershell
+        run: |
+          $Message = ""
+          try { .\deploy\install_windows.ps1 } catch { $Message = "$_" }
+          Write-Host "Message: $Message"
+          if ($Message -notlike "No 64-bit Python 3.11 or newer is installed for all users*") { throw "The installer did not refuse." }
+          if (Test-Path "C:\Program Files\MeridianPOS") { throw "The installer changed the machine before it refused." }
+
+      - name: Install Python for all users
+        run: |
+          # The runner image has Python in another folder. Remove that version and install the same one again,
+          # because setup does not move an installed version and refuses an older one.
+          $Listed = Get-ItemProperty "HKLM:\SOFTWARE\Python\PythonCore\3.15" -ErrorAction SilentlyContinue
+          $Version = if ($Listed) { $Listed.Version } else { "3.15.3" }
+          $Setup = Join-Path $env:RUNNER_TEMP "python-setup.exe"
+          Invoke-WebRequest "https://www.python.org/ftp/python/$Version/python-$Version-amd64.exe" -OutFile $Setup
+          $Signature = Get-AuthenticodeSignature $Setup
+          if ($Signature.Status -ne "Valid" -or $Signature.SignerCertificate.Subject -notlike "*Python Software Foundation*") {
+            throw "The Python installer is not signed by the Python Software Foundation."
+          }
+          Start-Process $Setup "/quiet /uninstall" -Wait
+          $Run = Start-Process $Setup "/quiet InstallAllUsers=1 Include_test=0 Include_launcher=0" -Wait -PassThru
+          if ($Run.ExitCode -ne 0) { throw "Python setup failed with exit code $($Run.ExitCode)." }
+
+      - name: Install with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          .\deploy\install_windows.ps1
+
+      - name: Create the first admin
+        run: |
+          # The password is random and stays on this machine. getpass needs a console, which a runner does not have.
+          @'
+          import getpass, os, pathlib, secrets, sys
+          sys.path.insert(0, os.environ["APP"])
+          from meridian_pos import cli
+          password = secrets.token_urlsafe(24)
+          pathlib.Path(os.environ["RUNNER_TEMP"], "login.txt").write_text(password, encoding="ascii")
+          getpass.getpass = lambda prompt="": password
+          store = os.environ["STORE"]
+          sys.argv = ["meridian-pos", "--config", store + r"\config\store.ini", "--db", store + r"\data\meridian_pos.db",
+                      "user-add", "--username", "boss", "--role", "admin"]
+          sys.exit(cli.main())
+          '@ | Set-Content "$env:RUNNER_TEMP\add_admin.py"
+          & "C:\Program Files\Python315\python.exe" -I "$env:RUNNER_TEMP\add_admin.py"
+
+      - name: Startup check
+        run: |
+          & $env:BAT recover
+
+      - &login
+        name: Log in to the web till
+        run: |
+          $Password = Get-Content "$env:RUNNER_TEMP\login.txt"
+          $Body = @{ username = "boss"; password = $Password } | ConvertTo-Json
+          Invoke-RestMethod "http://127.0.0.1:8080/health" -MaximumRetryCount 15 -RetryIntervalSec 2 | Out-Host
+          Invoke-RestMethod "http://127.0.0.1:8080/api/login" -Method Post -Body $Body -ContentType "application/json" | Out-Null
+          if ((Invoke-WebRequest "http://127.0.0.1:8080/").StatusCode -ne 200) { throw "The web page did not load." }
+          Write-Host "Login works."
+
+      - name: Install again with PowerShell 7, then restart the server
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          $Before = Get-FileHash "$env:STORE\config\store.ini", "$env:STORE\config\manifest.key", "$env:STORE\data\hmac.key"
+          Stop-ScheduledTask MeridianWayStation
+          .\deploy\install_windows.ps1
+          $After = Get-FileHash "$env:STORE\config\store.ini", "$env:STORE\config\manifest.key", "$env:STORE\data\hmac.key"
+          if (Compare-Object $Before.Hash $After.Hash) { throw "The second install changed the config or keys." }
+
+      - *login
+
+      - name: Only SYSTEM and Administrators can use the store files
+        run: |
+          @'
+          import os, pathlib, sys
+          sys.path.insert(0, os.environ["APP"])
+          from meridian_pos.core.windows_acl import exposes_to_others, read_sddl
+          root = pathlib.Path(os.environ["STORE"])
+          exposed = [str(path) for path in (root, *root.rglob("*")) if exposes_to_others(read_sddl(path))]
+          sys.exit(f"Exposed: {exposed}" if exposed else 0)
+          '@ | Set-Content "$env:RUNNER_TEMP\check_acl.py"
+          & "C:\Program Files\Python315\python.exe" -I "$env:RUNNER_TEMP\check_acl.py"
+
+      - name: A key that ordinary users can read is refused
+        run: |
+          $Key = "$env:STORE\data\hmac.key"
+          icacls $Key /grant "*S-1-5-32-545:R"
+          $Output = cmd /c "`"$env:BAT`" recover 2>&1" | Out-String
+          Write-Host $Output
+          if ($LASTEXITCODE -eq 0 -or $Output -notlike "*accessible to other users*") { throw "The exposed key was accepted." }
+          icacls $Key /remove "*S-1-5-32-545"
+          & $env:BAT recover
+
+      - name: Store keys are private from the start
+        shell: powershell
+        run: |
+          $Keys = "C:\store-keys"
+          .\deploy\make_store_keys.ps1 -OutDir $Keys POS01=127.0.0.1 KVS01=192.0.2.21
+          .\deploy\make_store_keys.ps1 -OutDir $Keys POS02=192.0.2.12
+          $Me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $SidType = [Security.Principal.SecurityIdentifier]
+          $Files = @(Get-ChildItem $Keys -Recurse -Force)
+          foreach ($Name in "ca-offline\ca.key", "POS01\idc.key", "POS01\server.key", "POS01\server.crt", "POS02\idc.key") {
+            if (-not (Test-Path (Join-Path $Keys $Name))) { throw "$Name is missing." }
+          }
+          foreach ($Item in @(Get-Item $Keys) + $Files) {
+            $Sids = (Get-Acl $Item.FullName).GetAccessRules($true, $true, $SidType) | ForEach-Object { $_.IdentityReference.Value }
+            $Others = $Sids | Where-Object { $_ -notin $Me, "S-1-5-18", "S-1-5-32-544" }
+            if ($Others -or -not $Sids) { throw "Wrong access on $($Item.FullName): $Others" }
+          }
+          Write-Host "Checked $($Files.Count) items."
+
+          # An empty host name makes openssl fail. The script must stop and say so.
+          $Message = ""
+          try { .\deploy\make_store_keys.ps1 -OutDir $Keys "POS03=," } catch { $Message = "$_" }
+          Write-Host "Message: $Message"
+          if ($Message -notlike "openssl failed*") { throw "The openssl failure was not reported." }
+          $global:LASTEXITCODE = 0  # GitHub would end the step with the exit code of this expected failure.
+
+          # An ordinary folder in C:\ is readable by other users.
+          New-Item -ItemType Directory C:\open-keys | Out-Null
+          $Message = ""
+          try { .\deploy\make_store_keys.ps1 -OutDir C:\open-keys POS01=127.0.0.1 } catch { $Message = "$_" }
+          Write-Host "Message: $Message"
+          if ($Message -notlike "Other users can access*") { throw "The open folder was accepted." }
+          if (Get-ChildItem C:\open-keys -Force) { throw "The script wrote into the open folder." }
+
+      - name: Show state after a failure
+        if: failure()
+        run: |
+          Get-ScheduledTask Meridian* | Get-ScheduledTaskInfo
+          Get-ChildItem "HKLM:\SOFTWARE\Python\PythonCore" -Recurse -ErrorAction SilentlyContinue
+          icacls $env:STORE /T
+
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: 'python -m pip install --require-hashes --only-binary=:all: -r deploy/requirements-windows.txt'
+      - run: python -m unittest discover -s tests -t . -p "test_*.py"

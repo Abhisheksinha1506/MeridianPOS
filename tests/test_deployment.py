@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -33,6 +34,75 @@ class TestDeployment(unittest.TestCase):
         units = re.search(r'^UNITS="(.+)"$', script.read_text(encoding="utf-8"), re.MULTILINE).group(1).split()
         self.assertEqual(sorted(units), sorted(p.name for p in DEPLOY.glob("meridian-*")))
 
+    def assert_in_order(self, text: str, *parts: str) -> None:
+        positions = []
+        for part in parts:
+            self.assertIn(part, text)
+            positions.append(text.index(part))
+        self.assertEqual(positions, sorted(positions), parts)
+
+    def test_windows_installer_checks_timezone_data_before_switching(self) -> None:
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assert_in_order(
+            script, '"--require-hashes"', "@PipArgs", "ZoneInfo('Asia/Kolkata')", "Remove-Item -Recurse -Force $CurrentDir"
+        )
+        self.assertIn('"--only-binary=:all:"', script)
+        self.assertIn("Copy-Item -Recurse -Force $Release $TempApp", script)
+        requirements = (DEPLOY / "requirements-windows.txt").read_text(encoding="utf-8")
+        self.assertRegex(requirements, r"(?m)^tzdata==[0-9.]+ --hash=sha256:[0-9a-f]{64}$")
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        self.assertTrue(project["dependencies"])
+        for dependency in project["dependencies"]:  # Linux terminals install nothing from outside.
+            self.assertTrue(dependency.endswith("; sys_platform == 'win32'"), dependency)
+
+    def test_windows_installer_runs_only_an_all_users_python(self) -> None:
+        """The tasks run as SYSTEM, so a Python that a user can change would give that user the machine."""
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assert_in_order(script, "HKLM:\\SOFTWARE\\Python\\PythonCore", "StartsWith($ProgramFilesPrefix", "& $PythonExe")
+        self.assertNotIn("Get-Command py", script)
+        for line in script.splitlines():
+            if line.startswith("& $PythonExe") or "= & $PythonExe" in line:
+                with self.subTest(line=line):  # Isolated: no code from the current or the user's folder.
+                    self.assertRegex(line, r"& \$PythonExe (-I|@PipArgs)")
+        self.assertIn('"-I", "-m", "pip"', script)
+
+    def test_windows_installer_protects_folders_before_writing_keys(self) -> None:
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assert_in_order(
+            script,
+            "Protect-Folder $BaseDataDir\n",
+            "Get-ChildItem -LiteralPath $BaseDataDir -Recurse -Force",
+            "Protect-Folder $ConfigDir\n",
+            "Protect-Folder $DataDir\n",
+            "WriteAllText($StoreIni",
+            "secrets.token_hex",
+        )
+        self.assertIn("$Acl.SetOwner($AdminsSid)", script)
+        self.assertIn("$Acl.SetAccessRuleProtection($true, $false)", script)
+        self.assertIn("UTF8Encoding($false)", script)
+        self.assertNotIn("Set-Content -Path $StoreIni", script)
+
+    def test_windows_key_script_checks_every_openssl_call(self) -> None:
+        """A failed call must not end with "Store keys created"."""
+        lines = (ROOT / "deploy" / "make_store_keys.ps1").read_text(encoding="utf-8").splitlines()
+        calls = [number for number, line in enumerate(lines) if line.strip().startswith("& openssl ")]
+        self.assertEqual(len(calls), 5)
+        for number in calls:
+            self.assertIn("if ($LASTEXITCODE -ne 0) { throw ", lines[number + 1])
+
+    def test_windows_key_folder_is_private_before_the_first_key(self) -> None:
+        script = (DEPLOY / "make_store_keys.ps1").read_text(encoding="utf-8")
+        self.assert_in_order(
+            script,
+            "$Acl.SetAccessRuleProtection($true, $false)",
+            "if (Test-Path -LiteralPath $OutDir) {",
+            "Assert-Private $OutDir",
+            "Protect-Folder $OutDir",
+            "New-Item -ItemType Directory -Force -Path $CaDir",
+            "openssl genrsa",
+            "idc.key",
+        )
+
     def test_service_user_cannot_supply_program_code(self) -> None:
         """The data folder belongs to the service user, so Python must not import from it, above all as root."""
         for path in [*DEPLOY.glob("*.service"), DEPLOY / "install_linux.sh"]:
@@ -41,6 +111,17 @@ class TestDeployment(unittest.TestCase):
                     with self.subTest(path=path.name):
                         self.assertIn("PYTHONSAFEPATH=1", line)
         resume = (DEPLOY / "meridian-provision-resume.service").read_text(encoding="utf-8")
+        installer = (DEPLOY / "install_linux.sh").read_text(encoding="utf-8")
+        # Root keeps its provisioning state in its own folder and never opens the service user's folder.
+        state = "/var/lib/meridian-pos-provisioning"
+        self.assertNotIn("/var/lib/meridian-pos/", resume)
+        self.assertIn(f"ConditionPathExists={state}/provisioning/reboot.flag\n", resume)
+        self.assertIn(f"--db {state}/state.db provision-resume --apply-os\n", resume)
+        self.assertIn(f"STATE_DIR={state}\n", installer)
+        self.assertIn('install -d -m 0755 -o root -g root "$STATE_DIR"\n', installer)
+        self.assertIn(f"database={state}/state.db\n", installer)
+        for text in (resume, installer):
+            self.assertNotRegex(text, r"chown -R meridian")
         self.assertNotIn("User=", resume)
         self.assertIn("WorkingDirectory=/\n", resume)
         self.assertIn("After=network-online.target NetworkManager.service", resume)
@@ -66,6 +147,7 @@ class TestDeployment(unittest.TestCase):
         self.assertNotRegex(text, r"[0-9a-fA-F]{32}|BEGIN")
 
 
+@unittest.skipIf(sys.platform == "win32", "make_store_keys.sh is for Linux and macOS")
 @unittest.skipUnless(shutil.which("openssl"), "openssl is not installed")
 class TestStoreKeys(unittest.TestCase):
     def setUp(self) -> None:

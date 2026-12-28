@@ -27,7 +27,7 @@ from meridian_pos.provisioning.touch import (
     check_matrix,
 )
 
-from .support import CONFIG_PATH
+from .support import CONFIG_PATH, close_log_files
 from .test_updates_and_provisioning import PROFILES, FakeRunner, ProvisioningTestCase
 from .test_web_and_kitchen import WebTestCase
 
@@ -184,7 +184,9 @@ class TestCalibration(unittest.TestCase):
     def test_apply_sets_x_and_survives_a_restart(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             runner = FakeRunner()
-            commands = OsCommands(apply=True, runner=runner, find_tool=lambda name: name, udev_dir=Path(tmp))
+            commands = OsCommands(
+                apply=True, runner=runner, find_tool=lambda name: name, udev_dir=Path(tmp), platform="linux"
+            )
             with mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
                 os.environ.pop("WAYLAND_DISPLAY", None)
                 apply_calibration(commands, f"pointer:{ELO}", (1, 0, -0.05, 0, 1, 0))
@@ -218,6 +220,7 @@ class TestCalibration(unittest.TestCase):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 self.assertEqual(main([*base, ELO, "--reset"]), 0)
                 self.assertEqual(main([*base, "Elo*", "--reset"]), 1)
+            close_log_files()
             self.assertIn("Dry run", out.getvalue())
 
 

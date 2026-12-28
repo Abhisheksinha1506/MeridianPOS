@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import subprocess
 import unittest
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from meridian_pos.core import DatabaseManager, Role, load_store_config
@@ -81,3 +83,11 @@ def create_certificate(directory: Path) -> tuple[Path, Path]:
     )
     private_key.chmod(0o600)
     return certificate, private_key
+
+
+def close_log_files() -> None:
+    """Close the log files that main() opened. Windows cannot delete a folder with an open file in it."""
+    logger = logging.getLogger("meridian_pos")
+    for handler in [h for h in logger.handlers if isinstance(h, RotatingFileHandler)]:
+        logger.removeHandler(handler)
+        handler.close()
