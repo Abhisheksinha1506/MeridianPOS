@@ -242,6 +242,25 @@ class DBAuthManager:
             if conn.execute("UPDATE users SET active = 0 WHERE username = ?", (username,)).rowcount != 1:
                 raise ValueError(f"Unknown user: {username}")
 
+    def enable_user(self, username: str) -> None:
+        """Re-enable a previously disabled user."""
+        with self._db.transaction(immediate=True) as conn:
+            if conn.execute("UPDATE users SET active = 1 WHERE username = ?", (username,)).rowcount != 1:
+                raise ValueError(f"Unknown user: {username}")
+
+    def reset_password(self, username: str, password: str) -> None:
+        """Set a new salted PBKDF2-HMAC-SHA256 password for an existing user."""
+        if not password:
+            raise ValueError("Password must be non-empty.")
+        salt = os.urandom(16)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
+        with self._db.transaction(immediate=True) as conn:
+            if conn.execute(
+                "UPDATE users SET password_salt = ?, password_hash = ? WHERE username = ?",
+                (salt, digest, username),
+            ).rowcount != 1:
+                raise ValueError(f"Unknown user: {username}")
+
     def has_users(self, other_than: str = "") -> bool:
         """Return whether any user exists, active or not, apart from the named one."""
         with self._db.transaction() as conn:

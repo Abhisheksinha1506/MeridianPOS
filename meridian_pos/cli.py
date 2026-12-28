@@ -6,6 +6,7 @@ import argparse
 import getpass
 import json
 import logging
+import os
 import shlex
 import signal
 import sys
@@ -63,6 +64,14 @@ def build_parser() -> argparse.ArgumentParser:
     user_disable = sub.add_parser("user-disable", help="Block a user from logging in")
     user_disable.add_argument("--username", required=True)
     user_disable.add_argument("--admin", required=True, help="Admin who approves the change")
+
+    user_enable = sub.add_parser("user-enable", help="Re-enable a disabled user")
+    user_enable.add_argument("--username", required=True)
+    user_enable.add_argument("--admin", required=True, help="Admin who approves the change")
+
+    user_reset = sub.add_parser("user-password-reset", help="Set a new password for an existing user")
+    user_reset.add_argument("--username", required=True)
+    user_reset.add_argument("--admin", required=True, help="Admin who approves the change")
 
     catalog = sub.add_parser("catalog-import", help="Create or change products from a JSON file")
     catalog.add_argument("--file", required=True, help="Catalog JSON, see config/catalog_sample.json")
@@ -214,16 +223,29 @@ def _data_dir(args: argparse.Namespace) -> Path:
     return Path(args.db).parent
 
 
+def _windows_provisioning_dir() -> Path:
+    return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "MeridianPOS" / "provisioning"
+
+
 def _check_elevated_folders(args: argparse.Namespace) -> None:
     """Before root or an administrator opens any file, check that no other user can change the folders.
 
     The web server could otherwise put a link or a forged run there. Raises PermissionError.
     """
     OsCommands.for_this_machine(apply=True)  # Reports missing rights first.
-    require = require_administrators_folder if sys.platform == "win32" else require_root_folder
-    require(_data_dir(args))
+    folders = [_data_dir(args)]
     if getattr(args, "work_dir", None):
-        require(Path(args.work_dir))
+        folders.append(Path(args.work_dir))
+    if sys.platform == "win32":
+        allowed = _windows_provisioning_dir().absolute().resolve()
+        for folder in folders:
+            if not folder.absolute().resolve().is_relative_to(allowed):
+                raise PermissionError(f"On Windows, --apply-os only uses {allowed}.")
+        for folder in folders:
+            require_administrators_folder(folder)
+        return
+    for folder in folders:
+        require_root_folder(folder)
 
 
 def _token_secret(args: argparse.Namespace) -> bytes:
@@ -295,6 +317,15 @@ def _approve_as_admin(auth: DBAuthManager, username: str) -> SessionToken:
     return token
 
 
+def _read_new_password(username: str) -> str:
+    password = getpass.getpass(f"New password for {username}: ")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"The password must have at least {MIN_PASSWORD_LENGTH} characters.")
+    if getpass.getpass("Repeat new password: ") != password:
+        raise ValueError("The passwords do not match.")
+    return password
+
+
 def _user_add(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
     auth = DBAuthManager(db)
     if auth.has_users():
@@ -307,11 +338,7 @@ def _user_add(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager
         actor = args.username
     if auth.user_exists(args.username):
         raise ValueError(f"User {args.username} already exists.")
-    password = getpass.getpass(f"New password for {args.username}: ")
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise ValueError(f"The password must have at least {MIN_PASSWORD_LENGTH} characters.")
-    if getpass.getpass("Repeat new password: ") != password:
-        raise ValueError("The passwords do not match.")
+    password = _read_new_password(args.username)
     auth.register_user(args.username, password, Role(args.role))
     audit.record(actor, "user_added", f"user={args.username} role={args.role}")
     print(f"User {args.username} added as {args.role}.")
@@ -326,6 +353,25 @@ def _user_disable(args: argparse.Namespace, config: StoreConfig, db: DatabaseMan
     auth.deactivate_user(args.username)
     audit.record(args.admin, "user_disabled", f"user={args.username}")
     print(f"User {args.username} disabled.")
+    return 0
+
+
+def _user_enable(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
+    auth = DBAuthManager(db)
+    _approve_as_admin(auth, args.admin)
+    auth.enable_user(args.username)
+    audit.record(args.admin, "user_enabled", f"user={args.username}")
+    print(f"User {args.username} enabled.")
+    return 0
+
+
+def _user_password_reset(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
+    auth = DBAuthManager(db)
+    _approve_as_admin(auth, args.admin)
+    password = _read_new_password(args.username)
+    auth.reset_password(args.username, password)
+    audit.record(args.admin, "user_password_reset", f"user={args.username}")
+    print(f"Password reset for {args.username}.")
     return 0
 
 
@@ -564,6 +610,8 @@ COMMANDS = {
     "register": _register,
     "user-add": _user_add,
     "user-disable": _user_disable,
+    "user-enable": _user_enable,
+    "user-password-reset": _user_password_reset,
     "catalog-import": _catalog_import,
     "payment-review": _payment_review,
     "backup": _backup,
