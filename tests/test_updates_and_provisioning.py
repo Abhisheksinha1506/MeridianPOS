@@ -211,9 +211,10 @@ class TestOsPlugins(ProvisioningTestCase):
             known = {**safe, **changes}
 
             def fake_lstat(path: Path) -> os.stat_result:
-                if path.as_posix() not in known:
+                name = path.as_posix().removeprefix(path.drive)  # Windows adds a drive to "/var".
+                if name not in known:
                     raise FileNotFoundError(path)
-                uid, mode = known[path.as_posix()]
+                uid, mode = known[name]
                 return os.stat_result((stat.S_IFDIR | mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
 
             with mock.patch.object(Path, "lstat", fake_lstat), mock.patch.object(Path, "resolve", lambda path: path):

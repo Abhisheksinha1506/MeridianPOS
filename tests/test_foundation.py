@@ -160,7 +160,7 @@ class TestSecretsOnWindows(TempDirTestCase):
         for name in ("netsh.exe", "planted.exe"):
             Path(name).write_bytes(b"not a program")
         self.assertEqual(windows_acl.system_tool("netsh").parent.name.lower(), "system32")
-        self.assertIn("netsh", OsCommands(apply=True).run("netsh", "/?").lower())
+        self.assertIn("interface", OsCommands(apply=True).run("netsh", "interface", "show", "interface").lower())
         with self.assertRaises(FileNotFoundError):
             windows_acl.system_tool("planted")
         self.assertFalse(OsCommands(apply=True).has("planted"))
@@ -217,7 +217,7 @@ class TestWindowsSecrets(TempDirTestCase):
             self.load(create=True)
         self.assertFalse(self.path.exists())
         self.create.side_effect = create_for_test
-        with mock.patch("meridian_pos.core.security.os.fdopen", side_effect=OSError("disk full")):
+        with mock.patch("meridian_pos.core.security.secrets.token_hex", side_effect=OSError("disk full")):
             with self.assertRaises(SecurityError):
                 self.load(create=True)
         self.assertFalse(self.path.exists())
