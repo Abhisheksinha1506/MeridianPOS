@@ -172,6 +172,7 @@ class ProvisioningTestCase(unittest.TestCase):
             runner=runner or self.runner,
             find_tool=lambda name: f"/usr/bin/{name}" if name in tools else None,
             netplan_dir=self.work / "netplan",
+            platform="linux",
         )
         return ProvisioningEngine(self.db, AuditLogger(self.db), self.work, os_commands)
 
@@ -190,7 +191,7 @@ class TestOsPlugins(ProvisioningTestCase):
 
     def test_apply_os_needs_linux_and_root(self) -> None:
         for platform, uid in (("darwin", 0), ("linux", 1000)):
-            with mock.patch("sys.platform", platform), mock.patch("os.geteuid", return_value=uid):
+            with mock.patch("sys.platform", platform), mock.patch("os.geteuid", return_value=uid, create=True):
                 with self.subTest(platform=platform), self.assertRaises(PermissionError):
                     OsCommands.for_this_machine(apply=True)
         self.assertFalse(OsCommands.for_this_machine(apply=False).apply)
@@ -218,7 +219,8 @@ class TestOsPlugins(ProvisioningTestCase):
         self.assertEqual(self.engine(tools=("netplan", "xrandr")).execute(self.profile).status, "completed")
         written = target.read_text(encoding="utf-8")
         self.assertIn('addresses: ["192.0.2.21/24"]', written)
-        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        if os.name == "posix":
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
         self.assertIn("netplan apply", self.lines())
         target.write_text("old", encoding="utf-8")
         failing = FakeRunner(failures=("netplan generate",))

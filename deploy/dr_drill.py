@@ -10,7 +10,6 @@ from __future__ import annotations
 import http.client
 import json
 import os
-import signal
 import subprocess
 import sys
 import tempfile
@@ -70,7 +69,7 @@ class Store:
         self.token = self.call("/api/login", {"username": "drill", "password": PASSWORD})["token"]
 
     def kill(self) -> None:
-        self.server.send_signal(signal.SIGKILL)
+        self.server.kill()  # SIGKILL on Linux, TerminateProcess on Windows.
         self.server.wait()
         self.server.stdout.close()
 

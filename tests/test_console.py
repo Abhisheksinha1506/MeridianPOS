@@ -13,6 +13,8 @@ from meridian_pos.cli import main
 from meridian_pos.core import DatabaseManager, Role, load_store_config
 from meridian_pos.runtime import RegisterConsole, build_services
 
+from .support import close_log_files
+
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "store_default.ini"
 SECRET = b"console-test-secret-0123456789abcdef"
 PASSWORD = "synth-pass-1"
@@ -176,6 +178,7 @@ class TestUserCommands(unittest.TestCase):
             mock.patch("sys.stdin", io.StringIO(stdin)),
         ):
             code = main(["--config", str(CONFIG_PATH), "--db", str(self.db_path), *args])
+        close_log_files()
         return code, out.getvalue(), err.getvalue()
 
     def test_first_user_must_be_admin_and_later_users_need_admin(self) -> None:

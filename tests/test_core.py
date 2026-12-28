@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,8 +45,9 @@ class TestCoreInfrastructure(unittest.TestCase):
 
     def test_allowlisted_command_runner(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            script = Path(tmp) / "hello.sh"
-            script.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+            windows = sys.platform == "win32"
+            script = Path(tmp) / ("hello.bat" if windows else "hello.sh")
+            script.write_text("@echo ok\n" if windows else "#!/bin/sh\necho ok\n", encoding="utf-8")
             script.chmod(0o755)
 
             digest = AllowlistedCommandRunner.file_sha256(script)

@@ -6,6 +6,7 @@ import logging
 import os
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -91,6 +92,7 @@ class TestDatabase(TempDirTestCase):
 
 
 class TestSecretsAndTokens(TempDirTestCase):
+    @unittest.skipIf(sys.platform == "win32", "Windows has access lists instead of modes")
     def test_secret_file_is_created_private_and_reused(self) -> None:
         path = self.tmp / "keys" / "token.key"
         with mock.patch.dict(os.environ, clear=False) as env:
@@ -124,6 +126,17 @@ class TestSecretsAndTokens(TempDirTestCase):
         auth.deactivate_user("amy")
         with self.assertRaises(SecurityError):
             auth.verify_token(token)
+
+
+@unittest.skipUnless(sys.platform == "win32", "needs real Windows access lists")
+class TestSecretsOnWindows(TempDirTestCase):
+    def test_secret_file_is_created_private_and_reused(self) -> None:
+        path = self.tmp / "keys" / "token.key"
+        secret = load_secret("MERIDIAN_UNSET_FOR_TEST", path, create=True)
+        self.assertEqual(load_secret("MERIDIAN_UNSET_FOR_TEST", path), secret)
+        subprocess.run(["icacls", str(path), "/grant", "*S-1-5-32-545:R"], check=True, capture_output=True)
+        with self.assertRaisesRegex(SecurityError, "accessible to other users"):
+            load_secret("MERIDIAN_UNSET_FOR_TEST", path)
 
 
 class TestWindowsSecrets(TempDirTestCase):
@@ -283,7 +296,8 @@ class TestBackup(TempDirTestCase):
         before = snapshot(db)
         created = [backups.create() for _ in range(3)]
         self.assertFalse(created[0].exists())
-        self.assertEqual(created[2].stat().st_mode & 0o777, 0o600)
+        if os.name == "posix":  # On Windows the installer closes the data folder.
+            self.assertEqual(created[2].stat().st_mode & 0o777, 0o600)
         with self.assertRaises(BackupError):
             BackupManager.restore(created[2], path)  # Database is still open.
         db.close()

@@ -115,6 +115,7 @@ class TestDeployment(unittest.TestCase):
         self.assertNotRegex(text, r"[0-9a-fA-F]{32}|BEGIN")
 
 
+@unittest.skipIf(sys.platform == "win32", "make_store_keys.sh is for Linux and macOS")
 @unittest.skipUnless(shutil.which("openssl"), "openssl is not installed")
 class TestStoreKeys(unittest.TestCase):
     def setUp(self) -> None:

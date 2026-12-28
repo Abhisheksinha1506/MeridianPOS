@@ -94,7 +94,7 @@ MeridianPOS/
 │   ├── runtime/                    # Register, cart, returns, cash, stock, kitchen, console, WayStation
 │   ├── web/                        # Web console (vanilla HTML, CSS, JavaScript)
 │   └── cli.py                      # Unified CLI (`python3 -m meridian_pos`)
-├── tests/                          # 199 automated unit & integration tests
+├── tests/                          # 200 automated unit & integration tests
 ├── Makefile
 └── pyproject.toml
 ```
@@ -201,7 +201,7 @@ Installs to `C:\Program Files\MeridianPOS`, stores config and SQLite data under 
 - **Python:** Install 64-bit Python 3.11 or newer from python.org with "Install Python for all users", which puts it under `C:\Program Files`. The installer stops without it, because the scheduled tasks run Python as SYSTEM and ordinary users must not be able to change it.
 - **Timezone data:** The installer downloads the pinned `tzdata` package from PyPI. Without internet, put the `.whl` file named in `deploy/requirements-windows.txt` in a folder and run `.\deploy\install_windows.ps1 -WheelDir <folder>`.
 - **Permissions:** Only SYSTEM and Administrators can read the config, keys, and database. Run `meridian-pos` commands, including `register`, from an Administrator prompt. The web till needs no special rights.
-- **Status:** Windows support is tested with simulated Windows calls only, not yet on a real Windows machine.
+- **Status:** GitHub Actions installs and starts MeridianPOS on Windows Server 2025 (`.github/workflows/windows.yml`). Not yet tested: a restart of the machine, Windows 11, and OS provisioning (`--apply-os`).
 
 ---
 

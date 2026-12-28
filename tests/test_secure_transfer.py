@@ -134,9 +134,12 @@ class TestSecureIDC(TransferTestCase):
         self.assertEqual([sender.delay_after(n) for n in range(5)], [0.02, 0.04, 0.08, 0.1, 0.1])
         sender.start()
         self.addCleanup(sender.stop)
+        deadline = time.monotonic() + 15  # Windows needs about 2 seconds to report a closed port.
+        while not any(r["action"] == "idc_offline" for r in self.audit.query()) and time.monotonic() < deadline:
+            time.sleep(0.02)
         time.sleep(0.3)
         server = self.start_server(port=free_port)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 15
         while not server.received_batches and time.monotonic() < deadline:
             time.sleep(0.02)
         self.assertEqual(len(server.received_batches), 1)

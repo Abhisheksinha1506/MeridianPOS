@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import tempfile
 import unittest
@@ -102,10 +103,10 @@ class LocalizationApiAndCliTests(unittest.TestCase):
         import urllib.error
         import urllib.request
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as cleanup:
             tmp_path = Path(tmp)
             db = DatabaseManager(tmp_path / "pos.db")
-            self.addCleanup(db.close)
+            cleanup.callback(db.close)  # Before the folder goes: Windows cannot delete an open file.
             config = load_store_config(CONFIG_PATH)
             pos = build_services(db, config, SECRET)
             pos.catalog.import_catalog(CATALOG)
@@ -113,7 +114,7 @@ class LocalizationApiAndCliTests(unittest.TestCase):
             pos.auth.register_user("cash1", "synth-cash", Role.CASHIER)
             server = WayStationServer(pos, FiscalManager(db, pos.audit, config, tmp_path / "fiscal"))
             server.start()
-            self.addCleanup(server.stop)
+            cleanup.callback(server.stop)
 
             def call(path: str, body: dict | None = None, token: str | None = None) -> tuple[int, dict]:
                 data = json.dumps(body).encode("utf-8") if body is not None else None
