@@ -123,6 +123,11 @@ class TestRegisterConsole(ConsoleTestCase):
         self.assertIn("Error: A discount needs a supervisor", self.run_line("discount order 10%"))
         self.assertIn("not authorized", self.run_line("discount order 10% cashier1"))
         self.assertIn("INR 113.40", self.run_line("discount order 10% boss1"))
+        # The approval was for 10%. A cashier cannot use it for a larger discount.
+        self.assertIn("Error: A discount needs a supervisor", self.run_line("discount order 90%"))
+        with mock.patch.object(self.console, "read_password", return_value="wrong"):
+            self.assertIn("Error: ", self.run_line("discount order 90% boss1"))
+        self.assertIn("TOTAL INR 113.40", self.run_line("cart").replace("  ", " "))
         for line in ("discount order 7.555% boss1", "discount NOPE 10 boss1", "discount order x% boss1", "pay card"):
             self.assertTrue(self.run_line(line).startswith("Error: "), line)
         out = self.run_line("pay card 10000 cash 2000")
