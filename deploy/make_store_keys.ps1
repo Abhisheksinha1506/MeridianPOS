@@ -65,8 +65,23 @@ $CaCrt = Join-Path $CaDir "ca.crt"
 if (-not (Test-Path $CaKey)) {
     & openssl genrsa -out $CaKey 2048
     if ($LASTEXITCODE -ne 0) { throw "Failed to generate CA key" }
-    & openssl req -x509 -new -nodes -key $CaKey -sha256 -days 3650 -subj "/CN=MeridianPOS Store CA" -out $CaCrt
+    # The same extensions as in make_store_keys.sh. Python 3.13 and newer refuse a CA without them.
+    $CaConfig = Join-Path $CaDir "ca.cnf"
+    @"
+[req]
+prompt = no
+distinguished_name = name
+x509_extensions = ca
+[name]
+CN = MeridianPOS Store CA
+[ca]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+"@ | Set-Content -Path $CaConfig -Encoding ASCII
+    & openssl req -x509 -new -nodes -key $CaKey -sha256 -days 3650 -config $CaConfig -out $CaCrt
     if ($LASTEXITCODE -ne 0) { throw "Failed to generate CA certificate" }
+    Remove-Item -Force $CaConfig
 }
 
 $PythonCmd = if (Get-Command python -ErrorAction SilentlyContinue) { "python" } else { "py" }
@@ -103,7 +118,14 @@ foreach ($Spec in $Terminals) {
                 $SanEntries += "DNS:$H"
             }
         }
-        "subjectAltName=$($SanEntries -join ',')" | Set-Content -Path $ExtFile -Encoding ASCII
+        @"
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+subjectAltName = $($SanEntries -join ',')
+"@ | Set-Content -Path $ExtFile -Encoding ASCII
 
         & openssl genrsa -out $ServerKey 2048
         if ($LASTEXITCODE -ne 0) { throw "openssl failed to create the key for $Name. Remove $TermDir, then try again." }

@@ -101,12 +101,13 @@ def _require_private(path: Path) -> None:
             raise SecurityError(f"Secret file {path} is accessible to other users. Set its mode to 0600.")
         return
     try:
-        exposed = windows_acl.exposes_to_others(windows_acl.read_sddl(path))
+        exposed = windows_acl.exposes_to_others(windows_acl.read_sddl(path), windows_acl.service_account_sid())
     except OSError as exc:
         raise SecurityError(f"The permissions of secret file {path} could not be checked: {exc}") from exc
     if exposed:
         raise SecurityError(
-            f"Secret file {path} is accessible to other users. Allow only SYSTEM, Administrators, and its owner."
+            f"Secret file {path} is accessible to other users. Allow only SYSTEM, Administrators, "
+            f"its owner, and the {windows_acl.SERVICE_ACCOUNT} account."
         )
 
 

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from ..core.windows_acl import system_tool
+from ..core.windows_acl import is_administrators_only, read_sddl, system_tool
 
 COMMAND_TIMEOUT_SEC = 60
 
@@ -47,6 +47,20 @@ def require_root_folder(folder: Path) -> None:
             continue
         if status.st_uid != 0 or status.st_mode & 0o022:
             raise PermissionError(f"Root cannot keep provisioning state in {path}: other users can change {part}.")
+
+
+def require_administrators_folder(folder: Path) -> None:
+    """Like require_root_folder, for Windows: only SYSTEM and Administrators may use the folder.
+
+    For a folder that does not exist yet, the nearest existing parent counts. Parents above that are not
+    checked, because ordinary users can add items to C:\\ProgramData but not replace the ones of others.
+    """
+    path = folder.absolute()
+    if path.resolve() != path:
+        raise PermissionError(f"{path} contains a link or a short name. Give the real folder.")
+    existing = next(part for part in (path, *path.parents) if part.exists())
+    if not is_administrators_only(read_sddl(existing)):
+        raise PermissionError(f"Provisioning state cannot be kept in {path}: other users can use {existing}.")
 
 
 class OsCommands:

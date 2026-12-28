@@ -72,8 +72,8 @@ class TestDeployment(unittest.TestCase):
             script,
             "Protect-Folder $BaseDataDir\n",
             "Get-ChildItem -LiteralPath $BaseDataDir -Recurse -Force",
-            "Protect-Folder $ConfigDir\n",
-            "Protect-Folder $DataDir\n",
+            'Protect-Folder $ConfigDir "ReadAndExecute"\n',
+            'Protect-Folder $DataDir "Modify"\n',
             "WriteAllText($StoreIni",
             "secrets.token_hex",
         )
@@ -82,6 +82,52 @@ class TestDeployment(unittest.TestCase):
         self.assertIn("UTF8Encoding($false)", script)
         self.assertNotIn("Set-Content -Path $StoreIni", script)
 
+    def test_windows_server_and_backup_run_without_admin_rights(self) -> None:
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        tasks = {line.split('"')[1]: line for line in script.splitlines() if line.startswith("Register-ScheduledTask")}
+        self.assertEqual(set(tasks), {"MeridianWayStation", "MeridianBackup", "MeridianProvisionResume"})
+        for name in ("MeridianWayStation", "MeridianBackup"):
+            with self.subTest(task=name):
+                self.assertIn("@AsServiceAccount", tasks[name])
+                self.assertNotIn("$SystemPrincipal", tasks[name])
+        self.assertIn('$AsServiceAccount = @{ User = $AccountLogon; Password = $Password; RunLevel = "Limited" }', script)
+        self.assertIn("-ExecutionTimeLimit ([TimeSpan]::Zero)", script)  # The default ends the server after 72 hours.
+        self.assertIn("-Settings $ServerSettings", tasks["MeridianWayStation"])
+        self.assertIn('waystation --env-file "$WayStationEnv"', script)
+        self.assertNotIn("Write-Host $Password", script)
+
+    def test_windows_installer_stops_the_old_server_and_finishes_with_the_marker(self) -> None:
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assert_in_order(
+            script,
+            "\nAssert-AccountUsable\n",
+            "The timezone data in $Release does not work.",  # A failed download must leave the old server running.
+            "\nStop-MeridianProcesses\n",
+            "Protect-Folder $BaseDataDir\n",
+            'Protect-Folder $DataDir "Modify"\n',
+            "/reset /T",
+            "Rename-Item -Path $TempApp",
+            "Register-ScheduledTask",
+            "WriteAllText($MigratedMarker",
+            "Start-ScheduledTask",
+        )
+
+    def test_windows_marker_counts_only_for_a_protected_data_folder(self) -> None:
+        """An administrator may have deleted the data folder. The new one needs its permissions again."""
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assertIn("$Migrated = $Checked -and (Test-Path -LiteralPath $MigratedMarker)", script)
+
+    def test_windows_installer_ends_every_process_of_the_service_account(self) -> None:
+        """A program left by a taken-over server could swap folders while the installer sets permissions."""
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assertIn("Get-Process -IncludeUserName | Where-Object { $_.UserName -eq $AccountLogon }", script)
+
+    def test_windows_provisioning_keeps_its_own_state(self) -> None:
+        """SYSTEM runs it, so it must not open files that the server's account can change."""
+        script = (DEPLOY / "install_windows.ps1").read_text(encoding="utf-8")
+        self.assertIn("Protect-Folder $ProvisioningDir\n", script)
+        self.assertIn('if "%%~A"=="--apply-os" set "DB=$ProvisioningDir\\state.db"', script)
+
     def test_windows_key_script_checks_every_openssl_call(self) -> None:
         """A failed call must not end with "Store keys created"."""
         lines = (ROOT / "deploy" / "make_store_keys.ps1").read_text(encoding="utf-8").splitlines()
@@ -89,6 +135,22 @@ class TestDeployment(unittest.TestCase):
         self.assertEqual(len(calls), 5)
         for number in calls:
             self.assertIn("if ($LASTEXITCODE -ne 0) { throw ", lines[number + 1])
+
+    def test_both_key_scripts_give_certificates_the_same_extensions(self) -> None:
+        """Python 3.13 and newer refuse a CA without key usage, and a certificate without its key identifiers."""
+        for name in ("make_store_keys.sh", "make_store_keys.ps1"):
+            text = (DEPLOY / name).read_text(encoding="utf-8")
+            for extension in (
+                "basicConstraints = critical,CA:TRUE,pathlen:0",
+                "keyUsage = critical,keyCertSign,cRLSign",
+                "basicConstraints = critical,CA:FALSE",
+                "keyUsage = critical,digitalSignature,keyEncipherment",
+                "extendedKeyUsage = serverAuth",
+                "subjectKeyIdentifier = hash",
+                "authorityKeyIdentifier = keyid",
+            ):
+                with self.subTest(script=name, extension=extension):
+                    self.assertIn(extension + "\n", text)
 
     def test_windows_key_folder_is_private_before_the_first_key(self) -> None:
         script = (DEPLOY / "make_store_keys.ps1").read_text(encoding="utf-8")

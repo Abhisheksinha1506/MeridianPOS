@@ -178,6 +178,7 @@ class TestWindowsSecrets(TempDirTestCase):
     """Runs the Windows branch of load_secret on any system, with the Windows calls replaced."""
 
     PRIVATE = "O:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;OW)"
+    SERVICE = "S-1-5-21-1-2-3-1005"
     EXPOSED = "O:BAD:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;BU)"
 
     def setUp(self) -> None:
@@ -189,6 +190,7 @@ class TestWindowsSecrets(TempDirTestCase):
             mock.patch("meridian_pos.core.security.IS_WINDOWS", True),
             mock.patch.object(windows_acl, "read_sddl", self.sddl),
             mock.patch.object(windows_acl, "create_private", self.create),
+            mock.patch.object(windows_acl, "service_account_sid", return_value=self.SERVICE),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -225,6 +227,36 @@ class TestWindowsSecrets(TempDirTestCase):
         with self.assertRaises(FileExistsError):
             _create_secret(self.path)
         self.assertEqual(self.path.read_text(encoding="ascii"), "made by another process")
+
+    def test_service_account_may_read_a_key_but_no_other_user(self) -> None:
+        self.load(create=True)
+        self.sddl.return_value = f"{self.PRIVATE}(A;ID;FR;;;{self.SERVICE})"
+        self.load()
+        self.sddl.return_value = f"{self.PRIVATE}(A;ID;FR;;;S-1-5-21-1-2-3-1006)"
+        with self.assertRaisesRegex(SecurityError, "accessible to other users"):
+            self.load()
+
+    def test_new_key_is_open_to_the_service_account_only_if_it_exists(self) -> None:
+        with mock.patch.object(windows_acl, "service_account_sid", return_value=None):
+            alone = windows_acl.private_sddl()
+        self.assertFalse(windows_acl.exposes_to_others(f"O:BA{alone}"))
+        shared = windows_acl.private_sddl()
+        self.assertEqual(shared, f"{alone}(A;;FR;;;{self.SERVICE})")
+        self.assertFalse(windows_acl.exposes_to_others(f"O:BA{shared}", self.SERVICE))
+
+    def test_administrators_only(self) -> None:
+        """Stricter than a key: neither the service account nor an ordinary owner is accepted."""
+        private = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+        for sddl, closed in (
+            (f"O:BA{private}", True),
+            (f"O:SY{private}", True),
+            (f"O:{self.SERVICE}{private}", False),
+            (f"O:BA{private}(A;OICI;FR;;;{self.SERVICE})", False),
+            (self.EXPOSED, False),
+            ("", False),
+        ):
+            with self.subTest(sddl=sddl):
+                self.assertEqual(windows_acl.is_administrators_only(sddl), closed)
 
     def test_access_list_check(self) -> None:
         user = "S-1-5-21-1-2-3-1001"
