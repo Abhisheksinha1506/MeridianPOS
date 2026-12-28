@@ -23,7 +23,7 @@ from .peripherals.fiscal_manager import FiscalManager, z_report_as_dict
 from .peripherals.payment_driver import SimulatedPaymentTerminal
 from .provisioning.engine import ProvisioningEngine, ProvisioningResult
 from .provisioning.models import DeviceProfile
-from .provisioning.os_commands import OsCommands, require_root_folder
+from .provisioning.os_commands import OsCommands, require_administrators_folder, require_root_folder
 from .provisioning.touch import IDENTITY, apply_calibration
 from .runtime.boot_sync import BootSynchronizer, sign_store_share
 from .runtime.catalog import CatalogRepository
@@ -215,16 +215,15 @@ def _data_dir(args: argparse.Namespace) -> Path:
 
 
 def _check_elevated_folders(args: argparse.Namespace) -> None:
-    """Before root opens any file, check that no other user can change the folders. Raises PermissionError.
+    """Before root or an administrator opens any file, check that no other user can change the folders.
 
-    On Windows the installer closes the data folder to everyone except SYSTEM and Administrators.
+    The web server could otherwise put a link or a forged run there. Raises PermissionError.
     """
     OsCommands.for_this_machine(apply=True)  # Reports missing rights first.
-    if not sys.platform.startswith("linux"):
-        return
-    require_root_folder(_data_dir(args))
+    require = require_administrators_folder if sys.platform == "win32" else require_root_folder
+    require(_data_dir(args))
     if getattr(args, "work_dir", None):
-        require_root_folder(Path(args.work_dir))
+        require(Path(args.work_dir))
 
 
 def _token_secret(args: argparse.Namespace) -> bytes:

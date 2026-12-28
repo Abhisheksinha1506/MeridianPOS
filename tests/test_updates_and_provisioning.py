@@ -18,7 +18,7 @@ from unittest import mock
 from meridian_pos.cli import main
 from meridian_pos.core import AuditLogger, DatabaseManager, SecurityError
 from meridian_pos.provisioning import DeviceProfile, OsCommands, ProvisioningEngine, ProvisioningPlugin
-from meridian_pos.provisioning.os_commands import require_root_folder
+from meridian_pos.provisioning.os_commands import require_administrators_folder, require_root_folder
 from meridian_pos.updates import UpdateManager, UpdatePackage, UpdatePoller, UpdateStatus, sign_updates
 
 from .support import ROOT, SaleTestCase, close_log_files
@@ -254,6 +254,50 @@ class TestOsPlugins(ProvisioningTestCase):
                 self.assertEqual(main(touch), 0)
         close_log_files()
         self.assertTrue((state / "logs" / "meridian_pos.log").is_file())  # Not in log_dir, which another user owns.
+
+    def test_windows_folder_must_be_closed_to_the_service_account(self) -> None:
+        closed = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+        opened = f"{closed}(A;OICI;0x1301bf;;;S-1-5-21-1-2-3-1005)"
+        base = self.work.resolve()
+        (base / "state").mkdir(parents=True)
+        for sddl in ({base / "state": closed}, {base / "state": opened}):
+            with (
+                self.subTest(sddl=sddl),
+                mock.patch("meridian_pos.provisioning.os_commands.read_sddl", side_effect=sddl.__getitem__) as read,
+            ):
+                for folder in (base / "state", base / "state" / "not" / "there-yet"):  # The nearest one that exists counts.
+                    if opened in sddl.values():
+                        with self.assertRaisesRegex(PermissionError, "other users can use"):
+                            require_administrators_folder(folder)
+                    else:
+                        require_administrators_folder(folder)
+                self.assertEqual([call.args[0] for call in read.call_args_list], [base / "state"] * 2)
+
+    @unittest.skipIf(sys.platform == "win32", "links need extra rights on Windows")
+    def test_windows_folder_must_not_be_a_link(self) -> None:
+        self.work.mkdir()
+        link = self.work.resolve() / "link"
+        link.symlink_to("/")
+        with self.assertRaisesRegex(PermissionError, "link"):
+            require_administrators_folder(link)
+
+    def test_apply_os_on_windows_checks_the_folders_before_it_opens_them(self) -> None:
+        state = self.work / "state"
+        base = ["--config", str(ROOT / "config" / "store_default.ini"), "--db", str(state / "state.db")]
+        command = [*base, "provision-resume", "--apply-os", "--work-dir", str(self.work / "other")]
+        with (
+            mock.patch.object(OsCommands, "for_this_machine", return_value=OsCommands(platform="win32")),
+            mock.patch("meridian_pos.cli.sys.platform", "win32"),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            with mock.patch("meridian_pos.cli.require_administrators_folder", side_effect=PermissionError("open")):
+                self.assertEqual(main(command), 1)
+                self.assertFalse(self.work.exists())
+            with mock.patch("meridian_pos.cli.require_administrators_folder") as check:
+                self.assertEqual(main(command), 0)
+                self.assertEqual([call.args[0] for call in check.call_args_list], [state, self.work / "other"])
+        close_log_files()
 
     def test_organizational_unit_stays_on_one_line(self) -> None:
         raw = json.loads((PROFILES / "sample_kvs.json").read_text(encoding="utf-8"))

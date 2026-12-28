@@ -94,7 +94,7 @@ MeridianPOS/
 │   ├── runtime/                    # Register, cart, returns, cash, stock, kitchen, console, WayStation
 │   ├── web/                        # Web console (vanilla HTML, CSS, JavaScript)
 │   └── cli.py                      # Unified CLI (`python3 -m meridian_pos`)
-├── tests/                          # 209 automated unit & integration tests
+├── tests/                          # 225 automated unit & integration tests
 ├── Makefile
 └── pyproject.toml
 ```
@@ -200,11 +200,18 @@ Generate a private CA, per-terminal TLS certificates, and IDC keys with `deploy/
 .\deploy\install_windows.ps1
 ```
 
-Installs to `C:\Program Files\MeridianPOS`, stores config and SQLite data under `C:\ProgramData\MeridianPOS`, adds `meridian-pos.bat` to `PATH`, and registers `MeridianWayStation`, `MeridianBackup`, and `MeridianProvisionResume` Scheduled Tasks. Generate keys on Windows with `.\deploy\make_store_keys.ps1 -OutDir C:\keys POS01=127.0.0.1`. The folder must be new, or made by this script; the script refuses a folder that other users can read.
+Installs to `C:\Program Files\MeridianPOS`, stores config and SQLite data under `C:\ProgramData\MeridianPOS`, adds `meridian-pos.bat` to `PATH`, and registers `MeridianWayStation`, `MeridianBackup`, and `MeridianProvisionResume` Scheduled Tasks. An upgrade stops the running server for a short time. Generate keys on Windows with `.\deploy\make_store_keys.ps1 -OutDir C:\keys POS01=127.0.0.1`. The folder must be new, or made by this script; the script refuses a folder that other users can read. Certificates that an earlier version of this script made do not work with clients on Python 3.13 or newer; create new ones in a new folder.
 
-- **Python:** Install 64-bit Python 3.11 or newer from python.org with "Install Python for all users", which puts it under `C:\Program Files`. The installer stops without it, because the scheduled tasks run Python as SYSTEM and ordinary users must not be able to change it.
+- **Python:** Install 64-bit Python 3.11 or newer from python.org with "Install Python for all users", which puts it under `C:\Program Files`. The installer stops without it, because administrators and SYSTEM run it too, and ordinary users must not be able to change it.
 - **Timezone data:** The installer downloads the pinned `tzdata` package from PyPI. Without internet, put the `.whl` file named in `deploy/requirements-windows.txt` in a folder and run `.\deploy\install_windows.ps1 -WheelDir <folder>`.
-- **Permissions:** Only SYSTEM and Administrators can read the config, keys, and database. Run `meridian-pos` commands, including `register`, from an Administrator prompt. The web till needs no special rights.
+- **Service account:** The web server and the daily backup run as the local user `meridian`, which the installer creates without admin rights. Its random password is known only to Task Scheduler and changes with each installer run. A domain controller has no local users, and a company policy that restricts "Log on as a batch job" can block the tasks.
+- **Permissions:** Only SYSTEM and Administrators can change `config`; `meridian` can read it. `meridian` can change `data`. Only SYSTEM and Administrators can use `provisioning`, where `--apply-os` keeps its state. Run `meridian-pos` commands, including `register`, from an Administrator prompt. The web till needs no special rights.
+- **Other folders:** If `log_dir` or `backup_dir` in `store.ini` is outside `data`, give the account access: `icacls D:\backups /grant "meridian:(OI)(CI)M"`. The account has no login on other machines, so network shares that need one do not work.
+- **Address and TLS:** Edit `WAYSTATION_ARGS` in `C:\ProgramData\MeridianPOS\config\waystation.env`. Copy certificate and key files into `config`; do not move them, because a moved file keeps its old permissions. Then restart the server: `Stop-ScheduledTask MeridianWayStation; Start-ScheduledTask MeridianWayStation`. Other machines also need a Windows firewall rule for the port.
+- **Server problems:** `data\logs\waystation-console.log` shows the output of the latest start. The server starts again by itself about 5 seconds after it stops.
+- **Upgrade from a version without the account:** Settings in `waystation.env` had no effect before and apply now. Run an unfinished `provision --apply-os` again from the start.
+- **Remaining risk:** `meridian-pos` commands run as administrator but open files in `data`, which the server can change. Do not run them if you suspect that the server was taken over.
+- **Remove:** Delete the three scheduled tasks and both `MeridianPOS` folders, then run `Remove-LocalUser meridian`. Keep a copy of `data` if you need the sales records.
 - **Status:** GitHub Actions installs and starts MeridianPOS on Windows Server 2025 (`.github/workflows/windows.yml`). Not yet tested: a restart of the machine, Windows 11, and OS provisioning (`--apply-os`).
 
 ---

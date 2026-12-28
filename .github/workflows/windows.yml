@@ -24,6 +24,11 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+      # The last version whose server ran as SYSTEM, to test the upgrade.
+      - uses: actions/checkout@v4
+        with:
+          ref: 085ebd29fc57c1e3c5361c58e0bd57d08c24b046
+          path: old
 
       - name: Installer refuses to run without an all-users Python
         shell: powershell
@@ -50,11 +55,10 @@ jobs:
           $Run = Start-Process $Setup "/quiet InstallAllUsers=1 Include_test=0 Include_launcher=0" -Wait -PassThru
           if ($Run.ExitCode -ne 0) { throw "Python setup failed with exit code $($Run.ExitCode)." }
 
-      - name: Install with Windows PowerShell 5.1
+      - name: Install the old version
         shell: powershell
         run: |
-          $PSVersionTable.PSVersion.ToString()
-          .\deploy\install_windows.ps1
+          .\old\deploy\install_windows.ps1
 
       - name: Create the first admin
         run: |
@@ -73,6 +77,36 @@ jobs:
           '@ | Set-Content "$env:RUNNER_TEMP\add_admin.py"
           & "C:\Program Files\Python315\python.exe" -I "$env:RUNNER_TEMP\add_admin.py"
 
+      - name: Upgrade with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          & $env:BAT recover
+          & $env:BAT backup
+          $Server = "Name = 'python.exe' AND CommandLine LIKE '%meridian_pos%waystation%'"
+          $Old = @(Get-CimInstance Win32_Process -Filter $Server)
+          Write-Host "Old server: $((Invoke-CimMethod $Old[0] -MethodName GetOwner).User)"
+
+          # Without the timezone package the upgrade stops, and the store must go on working.
+          New-Item -ItemType Directory C:\no-wheels | Out-Null
+          $Message = ""
+          try { .\deploy\install_windows.ps1 -WheelDir C:\no-wheels } catch { $Message = "$_" }
+          Write-Host "Message: $Message"
+          if ($Message -notlike "Could not install the timezone data*") { throw "The upgrade did not stop." }
+          if (-not (Get-Process -Id $Old[0].ProcessId -ErrorAction SilentlyContinue)) { throw "The failed upgrade stopped the server." }
+
+          $Before = Get-FileHash "$env:STORE\config\store.ini", "$env:STORE\config\manifest.key", "$env:STORE\data\hmac.key"
+          .\deploy\install_windows.ps1
+          $After = Get-FileHash "$env:STORE\config\store.ini", "$env:STORE\config\manifest.key", "$env:STORE\data\hmac.key"
+          if (Compare-Object $Before.Hash $After.Hash) { throw "The upgrade changed the config or keys." }
+          for ($Try = 0; $Try -lt 60 -and -not ($New = @(Get-CimInstance Win32_Process -Filter $Server)); $Try++) { Start-Sleep 2 }
+          foreach ($Process in $New) {
+            $Owner = (Invoke-CimMethod $Process -MethodName GetOwner).User
+            Write-Host "New server: $Owner"
+            if ($Owner -ne "meridian" -or $Process.ProcessId -in $Old.ProcessId) { throw "The old server still runs." }
+          }
+          if (-not $New) { Get-Content "$env:STORE\data\logs\waystation-console.log"; throw "The server did not start." }
+
       - name: Startup check
         run: |
           & $env:BAT recover
@@ -82,7 +116,7 @@ jobs:
         run: |
           $Password = Get-Content "$env:RUNNER_TEMP\login.txt"
           $Body = @{ username = "boss"; password = $Password } | ConvertTo-Json
-          Invoke-RestMethod "http://127.0.0.1:8080/health" -MaximumRetryCount 15 -RetryIntervalSec 2 | Out-Host
+          Invoke-RestMethod "http://127.0.0.1:8080/health" -MaximumRetryCount 45 -RetryIntervalSec 2 | Out-Host
           Invoke-RestMethod "http://127.0.0.1:8080/api/login" -Method Post -Body $Body -ContentType "application/json" | Out-Null
           if ((Invoke-WebRequest "http://127.0.0.1:8080/").StatusCode -ne 200) { throw "The web page did not load." }
           Write-Host "Login works."
@@ -91,24 +125,117 @@ jobs:
         run: |
           $PSVersionTable.PSVersion.ToString()
           $Before = Get-FileHash "$env:STORE\config\store.ini", "$env:STORE\config\manifest.key", "$env:STORE\data\hmac.key"
-          Stop-ScheduledTask MeridianWayStation
           .\deploy\install_windows.ps1
           $After = Get-FileHash "$env:STORE\config\store.ini", "$env:STORE\config\manifest.key", "$env:STORE\data\hmac.key"
           if (Compare-Object $Before.Hash $After.Hash) { throw "The second install changed the config or keys." }
 
       - *login
 
-      - name: Only SYSTEM and Administrators can use the store files
+      - name: Only SYSTEM, Administrators and the service account can use the store files
         run: |
           @'
           import os, pathlib, sys
           sys.path.insert(0, os.environ["APP"])
-          from meridian_pos.core.windows_acl import exposes_to_others, read_sddl
-          root = pathlib.Path(os.environ["STORE"])
-          exposed = [str(path) for path in (root, *root.rglob("*")) if exposes_to_others(read_sddl(path))]
-          sys.exit(f"Exposed: {exposed}" if exposed else 0)
+          from meridian_pos.core.windows_acl import exposes_to_others, is_administrators_only, read_sddl, service_account_sid
+          root, account = pathlib.Path(os.environ["STORE"]), service_account_sid()
+          print("Account:", account, "data:", read_sddl(root / "data"))
+          files = [path for name in ("config", "data") for path in (root / name, *(root / name).rglob("*"))]
+          exposed = [str(path) for path in files if exposes_to_others(read_sddl(path), account)]
+          closed = [root, root / "provisioning", *(root / "provisioning").rglob("*")]
+          exposed += [str(path) for path in closed if not is_administrators_only(read_sddl(path))]
+          print("Checked", len(files) + len(closed), "items.")
+          sys.exit(f"Exposed: {exposed}" if exposed or not account else 0)
           '@ | Set-Content "$env:RUNNER_TEMP\check_acl.py"
           & "C:\Program Files\Python315\python.exe" -I "$env:RUNNER_TEMP\check_acl.py"
+
+      - name: The backup task works
+        run: |
+          $Count = @(Get-ChildItem "$env:STORE\data\backups\*.db").Count
+          Start-ScheduledTask MeridianBackup
+          for ($Try = 0; $Try -lt 60 -and ($Try -lt 2 -or (Get-ScheduledTask MeridianBackup).State -eq "Running"); $Try++) { Start-Sleep 1 }
+          $Result = (Get-ScheduledTaskInfo MeridianBackup).LastTaskResult
+          $New = @(Get-ChildItem "$env:STORE\data\backups\*.db").Count
+          Write-Host "Result $Result, backups before $Count, now $New"
+          if ($Result -ne 0 -or $Count -lt 1 -or $New -ne $Count + 1) { throw "The backup failed." }
+
+      - name: The service account cannot change the program, config or provisioning
+        run: |
+          # The backup task runs this in place of the wrapper, so it has exactly the rights of the server.
+          Copy-Item $env:BAT "$env:RUNNER_TEMP\wrapper.bat"
+          @"
+          @echo off
+          set "OUT=$env:STORE\data\logs\probe.txt"
+          whoami /all > "%OUT%"
+          for %%F in ("$env:STORE\config\probe" "$env:STORE\config\store.ini" "$env:STORE\provisioning\probe" "$env:STORE\probe" "C:\Program Files\MeridianPOS\app\probe" "C:\Program Files\MeridianPOS\bin\probe") do (echo x>>%%F) && echo CHANGED %%F>>"%OUT%"
+          dir "$env:STORE\provisioning" >nul 2>&1 && echo LISTED provisioning>>"%OUT%"
+          schtasks /create /tn probe /tr cmd.exe /sc onstart /ru SYSTEM /f >nul 2>&1 && echo CREATED a SYSTEM task>>"%OUT%"
+          start "" /b ping.exe -n 3000 127.0.0.1 >nul
+          echo done>>"%OUT%"
+          "@ | Set-Content $env:BAT -Encoding ASCII
+          try {
+            Start-ScheduledTask MeridianBackup
+            $Out = "$env:STORE\data\logs\probe.txt"
+            for ($Try = 0; $Try -lt 60 -and "$(Get-Content $Out -ErrorAction SilentlyContinue)" -notlike "*done"; $Try++) { Start-Sleep 1 }
+          } finally { Copy-Item "$env:RUNNER_TEMP\wrapper.bat" $env:BAT }
+          $Text = Get-Content $Out
+          $Text | Where-Object { $_ -match "meridian|Privilege|CHANGED|LISTED|CREATED|done|BUILTIN" }
+          if ($Text -match "CHANGED|LISTED|CREATED|S-1-5-32-544|SeImpersonatePrivilege|SeAssignPrimaryTokenPrivilege") { throw "The account has too many rights." }
+          if ($Text[-1] -ne "done" -or -not ($Text -match "\\meridian ")) { throw "The probe did not run." }
+
+      - name: The installer ends every process of the service account
+        run: |
+          # The probe above left this program behind.
+          $Left = "Name = 'ping.exe' AND CommandLine LIKE '%3000%'"
+          $Before = @(Get-CimInstance Win32_Process -Filter $Left)
+          Write-Host "Left behind: $($Before.ProcessId), user $((Invoke-CimMethod $Before[0] -MethodName GetOwner).User)"
+          .\deploy\install_windows.ps1
+          if (-not $Before -or (Get-CimInstance Win32_Process -Filter $Left)) { throw "The program still runs." }
+          Invoke-RestMethod "http://127.0.0.1:8080/health" -MaximumRetryCount 45 -RetryIntervalSec 2 | Out-Host
+
+      - name: Another user cannot read the key or the database
+        run: |
+          $Plain = [guid]::NewGuid().ToString() + "aA1!"
+          $Secure = ConvertTo-SecureString $Plain -AsPlainText -Force
+          New-LocalUser -Name other -Password $Secure | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member other
+          $Credential = New-Object PSCredential("$env:COMPUTERNAME\other", $Secure)
+          New-Item -ItemType Directory C:\other | Out-Null
+          icacls C:\other /grant "other:(OI)(CI)M" | Out-Null
+          @"
+          @echo off
+          whoami > C:\other\out.txt
+          for %%F in ("$env:STORE\data\hmac.key" "$env:STORE\data\meridian_pos.db" "$env:STORE\config\manifest.key") do type %%F >nul 2>&1 && echo READ %%F>> C:\other\out.txt
+          echo done>> C:\other\out.txt
+          "@ | Set-Content C:\other\read.bat -Encoding ASCII
+          Start-Process cmd.exe "/c C:\other\read.bat" -Credential $Credential -WorkingDirectory C:\other -Wait
+          $Text = Get-Content C:\other\out.txt
+          $Text
+          if ($Text -match "READ" -or $Text[-1] -ne "done" -or $Text[0] -notlike "*\other") { throw "Wrong result." }
+
+      - name: The server comes back after a crash
+        run: |
+          $Server = "Name = 'python.exe' AND CommandLine LIKE '%meridian_pos%waystation%'"
+          $Old = @(Get-CimInstance Win32_Process -Filter $Server)
+          $Old | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          for ($Try = 0; $Try -lt 40 -and -not ($New = @(Get-CimInstance Win32_Process -Filter $Server | Where-Object ProcessId -notin $Old.ProcessId)); $Try++) { Start-Sleep 1 }
+          Write-Host "Before: $($Old.ProcessId), after: $($New.ProcessId)"
+          if (-not $Old -or -not $New) { throw "The server did not come back." }
+          Invoke-RestMethod "http://127.0.0.1:8080/health" -MaximumRetryCount 15 -RetryIntervalSec 2 | Out-Host
+
+      - name: Provisioning uses only its own folder
+        run: |
+          $env:PYTHONPATH = $env:APP
+          $Python = "C:\Program Files\Python315\python.exe"
+          $Output = & $Python -m meridian_pos --config "$env:STORE\config\store.ini" --db "$env:STORE\data\meridian_pos.db" provision-resume --apply-os 2>&1 | Out-String
+          Write-Host $Output
+          if ($LASTEXITCODE -eq 0 -or $Output -notlike "*other users can use*") { throw "The data folder was accepted." }
+          $global:LASTEXITCODE = 0  # GitHub would end the step with the exit code of this expected refusal.
+          Start-ScheduledTask MeridianProvisionResume
+          for ($Try = 0; $Try -lt 60 -and ($Try -lt 2 -or (Get-ScheduledTask MeridianProvisionResume).State -eq "Running"); $Try++) { Start-Sleep 1 }
+          $Result = (Get-ScheduledTaskInfo MeridianProvisionResume).LastTaskResult
+          Write-Host "Result $Result"
+          Get-ChildItem "$env:STORE\provisioning"
+          if ($Result -ne 0 -or -not (Test-Path "$env:STORE\provisioning\state.db")) { throw "The resume task failed." }
 
       - name: A key that ordinary users can read is refused
         run: |
@@ -154,9 +281,46 @@ jobs:
           if ($Message -notlike "Other users can access*") { throw "The open folder was accepted." }
           if (Get-ChildItem C:\open-keys -Force) { throw "The script wrote into the open folder." }
 
+      - name: waystation.env sets port and TLS, and a mistake in it is reported
+        run: |
+          $Log = "$env:STORE\data\logs\waystation-console.log"
+          $EnvFile = "$env:STORE\config\waystation.env"
+          Copy-Item C:\store-keys\POS01\server.crt, C:\store-keys\POS01\server.key "$env:STORE\config"
+          Set-Content $EnvFile "WAYSTATION_ARGS=--prot 8443"
+          Stop-ScheduledTask MeridianWayStation; Start-ScheduledTask MeridianWayStation
+          for ($Try = 0; $Try -lt 40 -and "$(Get-Content $Log -Raw)" -notlike "*--prot*"; $Try++) { Start-Sleep 1 }
+          Get-Content $Log
+          if ("$(Get-Content $Log -Raw)" -notlike "*unrecognized arguments: --prot*") { throw "The mistake was not reported." }
+
+          # The server tries again by itself and reads the corrected file.
+          Set-Content $EnvFile "WAYSTATION_ARGS=--host 0.0.0.0 --port 8443 --tls-cert $env:STORE\config\server.crt --tls-key `"$env:STORE\config\server.key`""
+          @'
+          import json, os, pathlib, sys, time, urllib.request
+          sys.path.insert(0, os.environ["APP"])
+          from meridian_pos.core.signing import client_tls_context
+          tls = client_tls_context(r"C:\store-keys\POS01\ca.crt")
+          password = pathlib.Path(os.environ["RUNNER_TEMP"], "login.txt").read_text()
+          body = json.dumps({"username": "boss", "password": password}).encode()
+          for attempt in range(40):
+              request = urllib.request.Request("https://127.0.0.1:8443/api/login", body, {"Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(request, context=tls, timeout=5) as answer:
+                      print("TLS login:", answer.status, "token" in json.load(answer))
+                      sys.exit(0)
+              except OSError as exc:
+                  error = exc
+                  time.sleep(1)
+          sys.exit(f"TLS login failed: {error}")
+          '@ | Set-Content "$env:RUNNER_TEMP\tls_login.py"
+          & "C:\Program Files\Python315\python.exe" -I "$env:RUNNER_TEMP\tls_login.py"
+          $Failed = $LASTEXITCODE -ne 0
+          Get-Content $Log
+          if ($Failed) { throw "TLS does not work." }
+
       - name: Show state after a failure
         if: failure()
         run: |
+          Get-Content "$env:STORE\data\logs\waystation-console.log" -ErrorAction SilentlyContinue
           Get-ScheduledTask Meridian* | Get-ScheduledTaskInfo
           Get-ChildItem "HKLM:\SOFTWARE\Python\PythonCore" -Recurse -ErrorAction SilentlyContinue
           icacls $env:STORE /T
