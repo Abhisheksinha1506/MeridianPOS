@@ -10,7 +10,6 @@ permissions:
   contents: read
 
 env:
-  PYTHON_VERSION: "3.15.2"
   APP: C:\Program Files\MeridianPOS\app
   BAT: C:\Program Files\MeridianPOS\bin\meridian-pos.bat
   STORE: C:\ProgramData\MeridianPOS
@@ -36,13 +35,16 @@ jobs:
 
       - name: Install Python for all users
         run: |
+          # The runner image has Python in another folder. Remove that version and install the same one again,
+          # because setup does not move an installed version and refuses an older one.
+          $Listed = Get-ItemProperty "HKLM:\SOFTWARE\Python\PythonCore\3.15" -ErrorAction SilentlyContinue
+          $Version = if ($Listed) { $Listed.Version } else { "3.15.3" }
           $Setup = Join-Path $env:RUNNER_TEMP "python-setup.exe"
-          Invoke-WebRequest "https://www.python.org/ftp/python/$env:PYTHON_VERSION/python-$env:PYTHON_VERSION-amd64.exe" -OutFile $Setup
+          Invoke-WebRequest "https://www.python.org/ftp/python/$Version/python-$Version-amd64.exe" -OutFile $Setup
           $Signature = Get-AuthenticodeSignature $Setup
           if ($Signature.Status -ne "Valid" -or $Signature.SignerCertificate.Subject -notlike "*Python Software Foundation*") {
             throw "The Python installer is not signed by the Python Software Foundation."
           }
-          # The runner image can already have this version in another folder. Setup would then not move it.
           Start-Process $Setup "/quiet /uninstall" -Wait
           $Run = Start-Process $Setup "/quiet InstallAllUsers=1 Include_test=0 Include_launcher=0" -Wait -PassThru
           if ($Run.ExitCode -ne 0) { throw "Python setup failed with exit code $($Run.ExitCode)." }
