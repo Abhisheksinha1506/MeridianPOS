@@ -6,6 +6,7 @@ import argparse
 import getpass
 import json
 import logging
+import shlex
 import signal
 import sys
 import threading
@@ -40,6 +41,9 @@ TOKEN_SECRET_ENV = "MERIDIAN_HMAC_SECRET"
 MANIFEST_KEY_ENV = "MERIDIAN_MANIFEST_KEY"
 MIN_PASSWORD_LENGTH = 8
 DEMO_USER = "cashier1"
+SERVER_HOST = "127.0.0.1"
+SERVER_PORT = 8080
+SERVER_ARGS_NAME = "WAYSTATION_ARGS"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -121,10 +125,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("recover", help="Check the database and finish or remove work that a crash interrupted")
 
     ws = sub.add_parser("waystation", help="Start the web console and monitoring server")
-    ws.add_argument("--host", default="127.0.0.1", help="Address to listen on; other machines need TLS")
-    ws.add_argument("--port", type=int, default=8080)
-    ws.add_argument("--tls-cert", help="TLS certificate file (PEM)")
-    ws.add_argument("--tls-key", help="TLS private key file (PEM)")
+    _add_server_options(ws)
+    ws.add_argument("--env-file", help=f"Read the options above from {SERVER_ARGS_NAME} in this file instead")
 
     demo = sub.add_parser("sale-demo", help="Run a synthetic QSR cash sale from login to shift close")
     demo.add_argument("--date", default="2026-12-27", help="Business date (YYYY-MM-DD)")
@@ -135,6 +137,52 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--admin", help="Admin who approves the change (required when users exist)")
 
     return parser
+
+
+def _add_server_options(parser: argparse.ArgumentParser) -> None:
+    """Add the options of the web server. One that is not given is None, see _server_options."""
+    parser.add_argument("--host", help=f"Address to listen on, default {SERVER_HOST}; other machines need TLS")
+    parser.add_argument("--port", type=int, help=f"Default {SERVER_PORT}")
+    parser.add_argument("--tls-cert", help="TLS certificate file (PEM)")
+    parser.add_argument("--tls-key", help="TLS private key file (PEM)")
+
+
+def _server_options(args: argparse.Namespace) -> argparse.Namespace:
+    """Return host, port, tls_cert and tls_key from the command line, or from the file given with --env-file.
+
+    Raises ValueError if both are used or the file has no usable setting, and FileNotFoundError without the file.
+    A wrong option in the file ends the program with a usage message, as on the command line.
+    """
+    if args.env_file:
+        if any(value is not None for value in (args.host, args.port, args.tls_cert, args.tls_key)):
+            raise ValueError("--env-file replaces the other options. Use one or the other.")
+        parser = argparse.ArgumentParser(prog=args.env_file, add_help=False, allow_abbrev=False)
+        _add_server_options(parser)
+        args = parser.parse_args(_read_server_args(Path(args.env_file)))
+    args.host = args.host or SERVER_HOST
+    args.port = SERVER_PORT if args.port is None else args.port
+    return args
+
+
+def _read_server_args(path: Path) -> list[str]:
+    """Split the value of WAYSTATION_ARGS in an environment file as systemd writes it. The last line that sets it wins."""
+    value = None
+    for line in path.read_text(encoding="utf-8-sig").splitlines():  # PowerShell 5.1 and Notepad write a mark.
+        name, separator, text = line.strip().partition("=")
+        if separator and name.strip() == SERVER_ARGS_NAME:
+            value = text.strip()
+    if value is None:
+        raise ValueError(f"{path} does not set {SERVER_ARGS_NAME}.")
+    if value.count('"') == 2 and value[0] == value[-1] == '"':
+        value = value[1:-1]
+    words = shlex.shlex(value, posix=True, punctuation_chars=False)
+    words.whitespace_split = True
+    words.commenters = ""
+    words.escape = ""  # A backslash is part of a Windows path.
+    try:
+        return list(words)
+    except ValueError as exc:
+        raise ValueError(f"{SERVER_ARGS_NAME} in {path} has a quotation mark without a partner.") from exc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -426,11 +474,12 @@ def _store_share_sign(args: argparse.Namespace, config: StoreConfig, db: Databas
 
 
 def _waystation(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
-    if bool(args.tls_cert) != bool(args.tls_key):
+    options = _server_options(args)
+    if bool(options.tls_cert) != bool(options.tls_key):
         raise ValueError("Use --tls-cert and --tls-key together.")
-    tls = server_tls_context(args.tls_cert, args.tls_key) if args.tls_cert else None
+    tls = server_tls_context(options.tls_cert, options.tls_key) if options.tls_cert else None
     services = _start_services(args, config, db, audit)
-    server = WayStationServer(services, FiscalManager(db, audit, config, _data_dir(args) / "fiscal"), args.host, args.port, tls)
+    server = WayStationServer(services, FiscalManager(db, audit, config, _data_dir(args) / "fiscal"), options.host, options.port, tls)
     workers: list[IDCSender | UpdatePoller] = [IDCSender(build_idc_client(config, db, audit), audit)]
     if config.update_source_dir:
         manager = _update_manager(config, db, audit)
@@ -443,7 +492,7 @@ def _waystation(args: argparse.Namespace, config: StoreConfig, db: DatabaseManag
     server.start()
     for worker in workers:
         worker.start()
-    print(f"WayStation listening on {'https' if tls else 'http'}://{args.host}:{server.port} (Ctrl+C to stop)", flush=True)
+    print(f"WayStation listening on {'https' if tls else 'http'}://{options.host}:{server.port} (Ctrl+C to stop)", flush=True)
     stop.wait()
     server.stop()
     for worker in workers:
