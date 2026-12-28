@@ -635,11 +635,15 @@ class SaleService:
         ]
         for item in cart.priced_lines():
             lines.append(f"{item.name[:24]:<24} x{item.quantity:<2} {fmt(item.gross_paise):>13}")
+            if item.hsn_code:
+                lines.append(f"  HSN: {item.hsn_code}")
             lines.extend(f"  + {modifier.name}" for modifier in item.modifiers)
             lines.extend(f"  - {component.quantity} {component.name}" for component in item.components)
             if item.discount_paise:
                 lines.append(amount("  Discount", -item.discount_paise))
-            if profile.tax_system == "single":
+            if cart.tax_system == "igst":
+                lines.append(f"  IGST {item.gst_rate_bps / 100:.1f}% ({fmt(item.igst_paise)})")
+            elif profile.tax_system == "single":
                 lines.append(f"  {profile.tax_name} {item.gst_rate_bps / 100:.1f}% ({fmt(item.tax_paise)})")
             else:
                 lines.append(
@@ -647,11 +651,15 @@ class SaleService:
                 )
         lines.append("-" * w)
         lines.append(amount("Subtotal (Excl. Tax):", cart.subtotal_paise))
-        if profile.tax_system == "single":
+        if cart.tax_system == "igst":
+            lines.append(amount("IGST:", cart.igst_paise))
+        elif profile.tax_system == "single":
             lines.append(amount(f"{profile.tax_name}:", cart.tax_paise))
         else:
             lines.append(amount("CGST:", cart.cgst_paise))
             lines.append(amount("SGST:", cart.sgst_paise))
+        if cart.round_off_paise:
+            lines.append(amount("Round Off:", cart.round_off_paise))
         lines.append(amount("TOTAL:", cart.total_paise))
         for tender in tenders:
             if tender["tender_type"] == CASH:

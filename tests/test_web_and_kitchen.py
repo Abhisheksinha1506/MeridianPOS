@@ -289,6 +289,38 @@ class TestRegisterApi(WebTestCase):
         self.assertIn("am=126.50", uri)
         self.assertIn("cu=INR", uri)
 
+    def test_services_wires_escpos_and_qr_webhook_flow(self) -> None:
+        from dataclasses import replace
+        from meridian_pos.peripherals.escpos import EscPosCashDrawer, EscPosReceiptPrinter
+        from meridian_pos.peripherals.hal import AsyncPaymentStatus
+        from meridian_pos.peripherals.payment_driver import SimulatedPaymentTerminal
+        from meridian_pos.peripherals.simulated_devices import SimulatedCashDrawer, SimulatedReceiptPrinter
+        from meridian_pos.runtime.services import build_services
+        from tests.support import SECRET
+
+        sim = build_services(self.db, self.config, SECRET)
+        self.assertIsInstance(sim.printer, SimulatedReceiptPrinter)
+        self.assertIsInstance(sim.drawer, SimulatedCashDrawer)
+
+        tcp = build_services(self.db, replace(self.config, printer_mode="tcp", printer_paper_mm=58), SECRET)
+        self.assertIsInstance(tcp.printer, EscPosReceiptPrinter)
+        self.assertIsInstance(tcp.drawer, EscPosCashDrawer)
+
+        dev = build_services(self.db, replace(self.config, printer_mode="device_file"), SECRET)
+        self.assertIsInstance(dev.printer, EscPosReceiptPrinter)
+        self.assertIsInstance(dev.drawer, EscPosCashDrawer)
+
+        term = SimulatedPaymentTerminal()
+        events = []
+        pending = term.initiate_qr_payment(12650, "QR-REF-1", vpa="shop@upi", on_update=events.append)
+        self.assertEqual(pending.status, AsyncPaymentStatus.PENDING)
+        self.assertEqual(term.poll_qr_payment("QR-REF-1").status, AsyncPaymentStatus.PENDING)
+        approved = term.handle_payment_webhook("QR-REF-1", AsyncPaymentStatus.APPROVED)
+        self.assertEqual(approved.status, AsyncPaymentStatus.APPROVED)
+        self.assertTrue(approved.approval_code)
+        self.assertEqual(len(events), 1)
+        self.assertIn("QR-REF-1", term.open_references())
+
 
 class TestWorkflows(WebTestCase):
     def run_workflow(self, name: str, **params):
