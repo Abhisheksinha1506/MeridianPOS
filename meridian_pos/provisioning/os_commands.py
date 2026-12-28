@@ -92,7 +92,11 @@ class OsCommands:
 
     @property
     def is_linux(self) -> bool:
-        return self.platform.startswith("linux")
+        return self.platform.startswith("linux") and not self.is_android
+
+    @property
+    def is_android(self) -> bool:
+        return self.platform == "android" or bool(os.environ.get("ANDROID_ROOT"))
 
     @classmethod
     def for_this_machine(cls, apply: bool) -> "OsCommands":
@@ -101,6 +105,10 @@ class OsCommands:
         Raises PermissionError if apply is True without elevated privileges or on an unsupported OS.
         """
         if apply:
+            if sys.platform == "android" or os.environ.get("ANDROID_ROOT"):
+                raise PermissionError(
+                    "Applying OS settings is not supported on Android; manage network and display in Android Settings or MDM."
+                )
             if sys.platform == "win32":
                 import ctypes
 

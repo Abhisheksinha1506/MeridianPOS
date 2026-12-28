@@ -208,6 +208,16 @@ class TestDeployment(unittest.TestCase):
         self.assertIn("CHANGE", text)
         self.assertNotRegex(text, r"[0-9a-fA-F]{32}|BEGIN")
 
+    def test_android_installer_script_and_syntax(self) -> None:
+        script = DEPLOY / "install_android.sh"
+        self.assertTrue(script.is_file())
+        if sys.platform != "win32":
+            result = subprocess.run(["sh", "-n", str(script)], capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        text = script.read_text(encoding="utf-8")
+        self.assertIn("ANDROID_ROOT", text)
+        self.assertIn("meridian-waystation", text)
+
 
 @unittest.skipIf(sys.platform == "win32", "make_store_keys.sh is for Linux and macOS")
 @unittest.skipUnless(shutil.which("openssl"), "openssl is not installed")

@@ -214,6 +214,19 @@ Installs to `C:\Program Files\MeridianPOS`, stores config and SQLite data under 
 - **Remove:** Delete the three scheduled tasks and both `MeridianPOS` folders, then run `Remove-LocalUser meridian`. Keep a copy of `data` if you need the sales records.
 - **Status:** GitHub Actions installs and starts MeridianPOS on Windows Server 2025 (`.github/workflows/windows.yml`). Not yet tested: a restart of the machine, Windows 11, and OS provisioning (`--apply-os`).
 
+### Android (Browser Kiosk & Termux)
+
+MeridianPOS supports Android tablets, handheld POS devices, and KVS/ORB displays in two modes:
+
+1. **Browser Kiosk / PWA Client (recommended for multi-device stores):**
+   Open `https://<waystation-ip>:8443/` in Chrome on Android (or `?kiosk=1&beep=1&screen=kitchen` / `screen=board`) and tap **Add to Home screen** to launch it as a full-screen standalone app via `manifest.webmanifest`.
+2. **Standalone Terminal (Termux):**
+   Install [Termux](https://termux.dev/) on Android 8+ and run:
+   ```sh
+   sh deploy/install_android.sh
+   ```
+   This installs `meridian-pos` and `meridian-waystation` into `$PREFIX/bin`, stores config/keys under `~/.config/meridian-pos` and SQLite data under `~/.local/share/meridian-pos`, and optionally registers a `~/.termux/boot/start-meridian-waystation.sh` script. Start the server with `meridian-waystation` and open `http://127.0.0.1:8080/`. OS provisioning (`--apply-os`) is not supported on Android; manage network and display settings through Android Settings or MDM.
+
 ---
 
 ## Current Scope & Hardware Notice

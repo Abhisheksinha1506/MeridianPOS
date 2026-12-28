@@ -1,0 +1,10 @@
+{
+  "name": "MeridianPOS",
+  "short_name": "MeridianPOS",
+  "description": "Store POS, Kitchen Display (KVS), and Order Ready Board (ORB)",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f8fafc",
+  "theme_color": "#1e293b"
+}

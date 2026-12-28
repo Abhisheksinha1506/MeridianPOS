@@ -200,6 +200,12 @@ class TestOsPlugins(ProvisioningTestCase):
             with mock.patch("sys.platform", platform), mock.patch("os.geteuid", return_value=uid, create=True):
                 with self.subTest(platform=platform), self.assertRaises(PermissionError):
                     OsCommands.for_this_machine(apply=True)
+        with (
+            mock.patch("meridian_pos.provisioning.os_commands.sys.platform", "linux"),
+            mock.patch.dict(os.environ, {"ANDROID_ROOT": "/system"}),
+        ):
+            with self.assertRaisesRegex(PermissionError, "Android"):
+                OsCommands.for_this_machine(apply=True)
         self.assertFalse(OsCommands.for_this_machine(apply=False).apply)
 
     def test_root_uses_only_folders_that_root_controls(self) -> None:

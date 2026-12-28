@@ -234,6 +234,10 @@ class TestRegisterApi(WebTestCase):
             self.assertNotIn("https://", text)
             self.assertNotIn("innerHTML", text)
             self.assertNotIn("localStorage", text)
+        status, manifest = self.request("GET", "/manifest.webmanifest")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(manifest)["display"], "standalone")
+        self.assertIn("manifest-src 'self'", policy)
 
 
 class TestWorkflows(WebTestCase):
