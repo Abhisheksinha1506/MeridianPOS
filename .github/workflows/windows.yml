@@ -143,6 +143,7 @@ jobs:
           try { .\deploy\make_store_keys.ps1 -OutDir $Keys "POS03=," } catch { $Message = "$_" }
           Write-Host "Message: $Message"
           if ($Message -notlike "openssl failed*") { throw "The openssl failure was not reported." }
+          $global:LASTEXITCODE = 0  # GitHub would end the step with the exit code of this expected failure.
 
           # An ordinary folder in C:\ is readable by other users.
           New-Item -ItemType Directory C:\open-keys | Out-Null
