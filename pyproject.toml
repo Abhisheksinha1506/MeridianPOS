@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "meridian-pos"
 version = "0.1.0"
-description = "Clean-room store POS, provisioning, OTA update, fiscal, and telemetry platform."
+description = "Offline-first, zero-licensing-fee Point of Sale, Kitchen Display, and multi-terminal store operations platform for Linux, Windows, and Android."
 readme = "README.md"
 requires-python = ">=3.11"
 # Windows has no timezone database of its own. Everything else uses the standard library only.
