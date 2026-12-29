@@ -4,6 +4,8 @@
 
 **Offline-first, zero-licensing-fee Point of Sale (POS), Kitchen Display (`KVS`), and Store Operations platform for Quick-Service Restaurants, cafes, and retail counters — running on Linux, Windows, and Android.**
 
+**Website:** https://meridian-pos.vercel.app/
+
 Built to keep checkout lines moving even when the internet drops, MeridianPOS combines fast touch/keyboard billing, local SQLite crash-safety, split payments, country-ready tax compliance (`IN`, `US`, `GB`, `EU`), and strict anti-theft controls without recurring per-terminal SaaS fees or bloated external dependencies.
 
 ![MeridianPOS Architecture](docs/architecture.svg)

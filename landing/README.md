@@ -1,5 +1,7 @@
 # MeridianPOS Landing Page
 
+**Live Website:** https://meridian-pos.vercel.app/
+
 Modern dark-theme landing page for **MeridianPOS**, built with React, Vite, and Tailwind CSS and pre-configured for zero-config Vercel deployments.
 
 ## Local Development
