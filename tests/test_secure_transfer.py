@@ -16,6 +16,7 @@ from meridian_pos.core import (
     client_tls_context,
     load_store_config,
     server_tls_context,
+    generate_manifest_keypair,
     sign_manifest,
     verify_manifest,
 )
@@ -175,6 +176,24 @@ class TestSignedSync(TransferTestCase):
             ("update", {**document, "payload": {"a": 2}}, KEY),
             ("update", {}, KEY),
             ("update", [], KEY),
+        ):
+            with self.assertRaises(SecurityError):
+                verify_manifest(kind, doc, key)
+
+    def test_ed25519_asymmetric_manifest_signing_and_public_key_refusal(self) -> None:
+        priv, pub = generate_manifest_keypair()
+        _, other_pub = generate_manifest_keypair()
+        document = sign_manifest("update", {"version": 1, "items": ["a"]}, priv)
+        self.assertTrue(document["signature"].startswith("ed25519:"))
+        self.assertEqual(verify_manifest("update", document, pub), {"version": 1, "items": ["a"]})
+        with self.assertRaises(SecurityError):
+            sign_manifest("update", {"version": 2}, pub)
+        for kind, doc, key in (
+            ("store_config", document, pub),
+            ("update", document, other_pub),
+            ("update", document, KEY),
+            ("update", {**document, "payload": {"version": 2}}, pub),
+            ("update", sign_manifest("update", {"a": 1}, KEY), pub),
         ):
             with self.assertRaises(SecurityError):
                 verify_manifest(kind, doc, key)

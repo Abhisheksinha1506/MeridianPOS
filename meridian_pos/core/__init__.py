@@ -13,7 +13,7 @@ from .security import (
     SessionToken,
     load_secret,
 )
-from .signing import client_tls_context, server_tls_context, sign_manifest, verify_manifest
+from .signing import client_tls_context, generate_manifest_keypair, server_tls_context, sign_manifest, verify_manifest
 
 __all__ = [
     "AllowlistedCommandRunner",
@@ -34,6 +34,7 @@ __all__ = [
     "load_store_config",
     "resolve_backoffice_ip",
     "server_tls_context",
+    "generate_manifest_keypair",
     "sign_manifest",
     "verify_manifest",
 ]

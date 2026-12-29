@@ -9,11 +9,31 @@ import ssl
 from pathlib import Path
 from typing import Any
 
+from . import ed25519
 from .security import SecurityError
 
 # Connections that may wait to be accepted. Older Python versions default to 5, which resets bursts.
 CONNECTION_BACKLOG = 128
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+ED25519_PRIVATE_PREFIX = b"ed25519-priv:"
+ED25519_PUBLIC_PREFIX = b"ed25519-pub:"
+ED25519_SIG_PREFIX = "ed25519:"
+
+
+def generate_manifest_keypair() -> tuple[bytes, bytes]:
+    """Return an (ed25519_private_key, ed25519_public_key) pair for manifest signing."""
+    seed, pub = ed25519.generate_keypair()
+    return ED25519_PRIVATE_PREFIX + seed.hex().encode("ascii"), ED25519_PUBLIC_PREFIX + pub.hex().encode("ascii")
+
+
+def _parse_hex_key(raw: bytes, prefix: bytes, label: str) -> bytes:
+    try:
+        data = bytes.fromhex(raw[len(prefix) :].strip().decode("ascii"))
+    except ValueError as exc:
+        raise SecurityError(f"Malformed {label}.") from exc
+    if len(data) != 32:
+        raise SecurityError(f"Malformed {label}: expected 32 bytes.")
+    return data
 
 
 def server_tls_context(certificate: str | Path, private_key: str | Path) -> ssl.SSLContext:
@@ -45,7 +65,14 @@ def _canonical(payload: Any) -> str:
 
 def sign_manifest(kind: str, payload: dict[str, Any], key: bytes) -> dict[str, Any]:
     """Wrap payload with a signature. kind stops a manifest from being used for another purpose."""
-    return {"payload": payload, "signature": hmac_hex(key, f"manifest:{kind}", _canonical(payload))}
+    if key.startswith(ED25519_PUBLIC_PREFIX):
+        raise SecurityError("A public key cannot sign manifests; provide the Ed25519 private signing key.")
+    message_text = _canonical(payload)
+    if key.startswith(ED25519_PRIVATE_PREFIX):
+        seed = _parse_hex_key(key, ED25519_PRIVATE_PREFIX, "Ed25519 private key")
+        sig = ed25519.sign(seed, f"manifest:{kind}\n{message_text}".encode("utf-8"))
+        return {"payload": payload, "signature": ED25519_SIG_PREFIX + sig.hex()}
+    return {"payload": payload, "signature": hmac_hex(key, f"manifest:{kind}", message_text)}
 
 
 def verify_manifest(kind: str, document: Any, key: bytes) -> dict[str, Any]:
@@ -54,7 +81,24 @@ def verify_manifest(kind: str, document: Any, key: bytes) -> dict[str, Any]:
     signature = document.get("signature") if isinstance(document, dict) else None
     if not isinstance(payload, dict) or not isinstance(signature, str):
         raise SecurityError("The manifest is not signed.")
-    expected = hmac_hex(key, f"manifest:{kind}", _canonical(payload))
+    message_text = _canonical(payload)
+    if signature.startswith(ED25519_SIG_PREFIX):
+        if key.startswith(ED25519_PUBLIC_PREFIX):
+            pub = _parse_hex_key(key, ED25519_PUBLIC_PREFIX, "Ed25519 public key")
+        elif key.startswith(ED25519_PRIVATE_PREFIX):
+            pub = ed25519.public_key_from_seed(_parse_hex_key(key, ED25519_PRIVATE_PREFIX, "Ed25519 private key"))
+        else:
+            raise SecurityError("An Ed25519 public key is required to verify this manifest.")
+        try:
+            sig_bytes = bytes.fromhex(signature[len(ED25519_SIG_PREFIX) :])
+        except ValueError as exc:
+            raise SecurityError("The manifest signature is not valid.") from exc
+        if not ed25519.verify(pub, f"manifest:{kind}\n{message_text}".encode("utf-8"), sig_bytes):
+            raise SecurityError("The manifest signature is not valid.")
+        return payload
+    if key.startswith((ED25519_PUBLIC_PREFIX, ED25519_PRIVATE_PREFIX)):
+        raise SecurityError("The manifest is not signed with Ed25519.")
+    expected = hmac_hex(key, f"manifest:{kind}", message_text)
     if not hmac.compare_digest(expected.encode(), signature.encode()):
         raise SecurityError("The manifest signature is not valid.")
     return payload
