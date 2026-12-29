@@ -6,6 +6,8 @@
 
 Built to keep checkout lines moving even when the internet drops, MeridianPOS combines fast touch/keyboard billing, local SQLite crash-safety, split payments, country-ready tax compliance (`IN`, `US`, `GB`, `EU`), and strict anti-theft controls without recurring per-terminal SaaS fees or bloated external dependencies.
 
+![MeridianPOS Architecture](docs/architecture.svg)
+
 ---
 
 ## Why Stores Choose MeridianPOS
@@ -23,8 +25,6 @@ Built to keep checkout lines moving even when the internet drops, MeridianPOS co
 ---
 
 ## Architecture
-
-![MeridianPOS Architecture](docs/architecture.svg)
 
 ```mermaid
 flowchart TB
