@@ -46,6 +46,11 @@ class StoreConfig:
     tax_id: str = ""
     store_address: str = ""
     state_code: str = ""
+    printer_mode: str = "simulated"
+    printer_host: str = "127.0.0.1"
+    printer_port: int = 9100
+    printer_device: str = "/dev/usb/lp0"
+    printer_paper_mm: int = 80
 
     @property
     def resolved_country(self) -> str:
@@ -116,6 +121,12 @@ def _validate(config: StoreConfig) -> None:
         path = Path(getattr(config, name))
         if path.exists() and not path.is_dir():
             problems.append(f"{name} '{path}' is not a directory")
+    if not 1 <= config.printer_port <= 65535:
+        problems.append("printer_port must be 1 to 65535")
+    if config.printer_mode not in {"simulated", "tcp", "device_file"}:
+        problems.append("printer_mode must be 'simulated', 'tcp', or 'device_file'")
+    if config.printer_paper_mm not in {58, 80}:
+        problems.append("printer_paper_mm must be 58 or 80")
     if problems:
         raise ValueError("Invalid configuration: " + "; ".join(problems))
 
@@ -172,6 +183,11 @@ def load_store_config(config_path: str | Path) -> StoreConfig:
         tax_id=parser.get("store", "tax_id", fallback="").strip(),
         store_address=parser.get("store", "address", fallback="").strip(),
         state_code=parser.get("store", "state_code", fallback="").strip(),
+        printer_mode=os.getenv("MERIDIAN_PRINTER_MODE", parser.get("peripherals", "printer_mode", fallback="simulated")).strip().lower(),
+        printer_host=parser.get("peripherals", "printer_host", fallback="127.0.0.1").strip(),
+        printer_port=parser.getint("peripherals", "printer_port", fallback=9100),
+        printer_device=parser.get("peripherals", "printer_device", fallback="/dev/usb/lp0").strip(),
+        printer_paper_mm=parser.getint("peripherals", "printer_paper_mm", fallback=80),
     )
     _validate(config)
     return config

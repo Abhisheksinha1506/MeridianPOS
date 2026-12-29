@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
+from typing import Callable
 
 
 class PeripheralErrorCode(str, Enum):
@@ -84,6 +85,26 @@ class FiscalDevice(ABC):
         """Close fiscal day and return serialized Z-report payload."""
 
 
+class AsyncPaymentStatus(str, Enum):
+    """Lifecycle states for asynchronous dynamic UPI QR / smart-POS payments."""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    DECLINED = "declined"
+    EXPIRED = "expired"
+
+
+@dataclass(frozen=True)
+class AsyncPaymentUpdate:
+    """Status snapshot returned by polling or delivered to a webhook callback."""
+
+    reference_id: str
+    status: AsyncPaymentStatus
+    approval_code: str = ""
+    qr_uri: str = ""
+    error: str = ""
+
+
 class PaymentTerminal(ABC):
     @abstractmethod
     def authorize(self, amount_cents: int, reference_id: str, method: str = "card") -> str:
@@ -102,3 +123,24 @@ class PaymentTerminal(ABC):
 
         A repeated refund_id must return the first result without a second refund.
         """
+
+    def initiate_qr_payment(
+        self,
+        amount_cents: int,
+        reference_id: str,
+        vpa: str = "merchant@upi",
+        merchant_name: str = "MeridianPOS",
+        on_update: Callable[[AsyncPaymentUpdate], None] | None = None,
+    ) -> AsyncPaymentUpdate:
+        """Start an asynchronous dynamic QR payment in PENDING state."""
+        raise NotImplementedError("This terminal does not support dynamic QR payments.")
+
+    def poll_qr_payment(self, reference_id: str) -> AsyncPaymentUpdate:
+        """Poll the current status of a dynamic QR payment."""
+        raise NotImplementedError("This terminal does not support dynamic QR polling.")
+
+    def handle_payment_webhook(
+        self, reference_id: str, status: AsyncPaymentStatus, approval_code: str = "", error: str = ""
+    ) -> AsyncPaymentUpdate:
+        """Apply an inbound webhook notification and transition a pending payment."""
+        raise NotImplementedError("This terminal does not support payment webhooks.")

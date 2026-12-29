@@ -45,6 +45,8 @@ class Product:
     active: bool = True
     modifiers: tuple[Modifier, ...] = ()
     components: tuple[Component, ...] = ()
+    hsn_code: str = ""
+    tax_inclusive: bool = False
 
     def modifier(self, modifier_id: str) -> Modifier:
         """Return one of this product's modifiers or raise ValueError."""
@@ -76,6 +78,12 @@ def _parse_product(record: Any, where: str) -> dict[str, Any]:
     active = record.get("active", True)
     if type(active) is not bool:
         raise ValueError(f"Catalog {where}: 'active' must be true or false.")
+    hsn_code = record.get("hsn_code", "")
+    if type(hsn_code) is not str:
+        raise ValueError(f"Catalog {where}: 'hsn_code' must be a string.")
+    tax_inclusive = record.get("tax_inclusive", False)
+    if type(tax_inclusive) is not bool:
+        raise ValueError(f"Catalog {where}: 'tax_inclusive' must be true or false.")
     modifiers = [
         (
             _code(m, "id", f"{where} modifier"),
@@ -93,7 +101,15 @@ def _parse_product(record: Any, where: str) -> dict[str, Any]:
     if any(quantity < 1 for _, quantity in components):
         raise ValueError(f"Catalog {where}: component quantity must be at least 1.")
     return {
-        "product": (_code(record, "sku", where), _field(record, "name", str, where), price, rate, int(active)),
+        "product": (
+            _code(record, "sku", where),
+            _field(record, "name", str, where),
+            price,
+            rate,
+            int(active),
+            hsn_code.strip(),
+            int(tax_inclusive),
+        ),
         "modifiers": modifiers,
         "components": components,
     }
@@ -109,15 +125,24 @@ class CatalogRepository:
         """Create a product or change its price, name, GST rate, or active state."""
         with self._db.transaction(immediate=True) as conn:
             self._write_product(
-                conn, (product.sku, product.name, product.unit_price_paise, product.gst_rate_bps, int(product.active))
+                conn,
+                (
+                    product.sku,
+                    product.name,
+                    product.unit_price_paise,
+                    product.gst_rate_bps,
+                    int(product.active),
+                    product.hsn_code,
+                    int(product.tax_inclusive),
+                ),
             )
 
     @staticmethod
     def _write_product(conn: sqlite3.Connection, values: tuple) -> None:
         conn.execute(
             """
-            INSERT OR REPLACE INTO products (sku, name, unit_price_paise, gst_rate_bps, active)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO products (sku, name, unit_price_paise, gst_rate_bps, active, hsn_code, tax_inclusive)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             values,
         )
@@ -165,7 +190,8 @@ class CatalogRepository:
         """Return an active product or raise ValueError."""
         with self._db.transaction() as conn:
             row = conn.execute(
-                "SELECT sku, name, unit_price_paise, gst_rate_bps FROM products WHERE sku = ? AND active = 1",
+                "SELECT sku, name, unit_price_paise, gst_rate_bps, hsn_code, tax_inclusive "
+                "FROM products WHERE sku = ? AND active = 1",
                 (sku,),
             ).fetchone()
             if not row:
@@ -176,7 +202,8 @@ class CatalogRepository:
         """Return active products ordered by SKU."""
         with self._db.transaction() as conn:
             rows = conn.execute(
-                "SELECT sku, name, unit_price_paise, gst_rate_bps FROM products WHERE active = 1 ORDER BY sku"
+                "SELECT sku, name, unit_price_paise, gst_rate_bps, hsn_code, tax_inclusive "
+                "FROM products WHERE active = 1 ORDER BY sku"
             ).fetchall()
             return [self._load(conn, row) for row in rows]
 
@@ -198,6 +225,8 @@ class CatalogRepository:
             gst_rate_bps=int(row["gst_rate_bps"]),
             modifiers=tuple(Modifier(*m) for m in modifiers),
             components=tuple(Component(*c) for c in components),
+            hsn_code=row["hsn_code"] or "",
+            tax_inclusive=bool(row["tax_inclusive"]),
         )
 
     def seed_sample_qsr_catalog(self) -> None:
