@@ -6,10 +6,28 @@ import hashlib
 import json
 import os
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import Enum
 from pathlib import Path
+from typing import Callable
+from urllib.parse import urlencode
 
-from .hal import PaymentTerminal, PeripheralError, PeripheralErrorCode
+from .hal import AsyncPaymentStatus, AsyncPaymentUpdate, PaymentTerminal, PeripheralError, PeripheralErrorCode
+
+
+def build_upi_qr_uri(vpa: str, merchant_name: str, amount_paise: int, txn_ref: str, note: str = "") -> str:
+    """Return a standard NPCI UPI deep-link URI suitable for rendering as a dynamic payment QR."""
+    if not vpa.strip() or "@" not in vpa:
+        raise ValueError("A valid UPI VPA (e.g. merchant@upi) is required.")
+    if amount_paise < 1:
+        raise ValueError("UPI amount must be at least 1 paisa.")
+    if not txn_ref.strip():
+        raise ValueError("Transaction reference is required.")
+    amount_str = str((Decimal(amount_paise) / Decimal(100)).quantize(Decimal("0.01")))
+    params = {"pa": vpa.strip(), "pn": merchant_name.strip() or "MeridianPOS", "tr": txn_ref.strip(), "am": amount_str, "cu": "INR"}
+    if note.strip():
+        params["tn"] = note.strip()
+    return f"upi://pay?{urlencode(params)}"
 
 
 class PaymentTransactionType(str, Enum):
@@ -56,6 +74,7 @@ class SimulatedPaymentTerminal(PaymentTerminal):
         self._state_path = state_path
         self._transactions: dict[str, int] = {}
         self._refunds: dict[str, list] = {}
+        self._qr_sessions: dict[str, tuple[int, AsyncPaymentUpdate, Callable[[AsyncPaymentUpdate], None] | None]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -96,6 +115,51 @@ class SimulatedPaymentTerminal(PaymentTerminal):
         """Return the sum of all refunds."""
         self._load()
         return sum(amount for _, amount, _ in self._refunds.values())
+
+    def initiate_qr_payment(
+        self,
+        amount_cents: int,
+        reference_id: str,
+        vpa: str = "merchant@upi",
+        merchant_name: str = "MeridianPOS",
+        on_update: Callable[[AsyncPaymentUpdate], None] | None = None,
+    ) -> AsyncPaymentUpdate:
+        if amount_cents <= 0:
+            raise PeripheralError(PeripheralErrorCode.WRONG_STATE, "QR payment amount must be positive.")
+        if "upi" in self.declined_methods:
+            raise PeripheralError(PeripheralErrorCode.DECLINED, "UPI payments are declined.")
+        qr_uri = build_upi_qr_uri(vpa, merchant_name, amount_cents, reference_id)
+        update = AsyncPaymentUpdate(reference_id=reference_id, status=AsyncPaymentStatus.PENDING, qr_uri=qr_uri)
+        self._qr_sessions[reference_id] = (amount_cents, update, on_update)
+        return update
+
+    def poll_qr_payment(self, reference_id: str) -> AsyncPaymentUpdate:
+        if reference_id not in self._qr_sessions:
+            raise PeripheralError(PeripheralErrorCode.WRONG_STATE, f"Unknown QR payment reference: {reference_id}")
+        return self._qr_sessions[reference_id][1]
+
+    def handle_payment_webhook(
+        self, reference_id: str, status: AsyncPaymentStatus, approval_code: str = "", error: str = ""
+    ) -> AsyncPaymentUpdate:
+        if reference_id not in self._qr_sessions:
+            raise PeripheralError(PeripheralErrorCode.WRONG_STATE, f"Unknown QR payment reference: {reference_id}")
+        amount_cents, current, callback = self._qr_sessions[reference_id]
+        if current.status != AsyncPaymentStatus.PENDING:
+            return current
+        code = approval_code
+        if status == AsyncPaymentStatus.APPROVED:
+            if not code:
+                code = hashlib.sha256(f"{reference_id}:{amount_cents}".encode("utf-8")).hexdigest()[:8].upper()
+            self._load()
+            self._transactions[reference_id] = amount_cents
+            self._save()
+        updated = AsyncPaymentUpdate(
+            reference_id=reference_id, status=status, approval_code=code, qr_uri=current.qr_uri, error=error
+        )
+        self._qr_sessions[reference_id] = (amount_cents, updated, callback)
+        if callback is not None:
+            callback(updated)
+        return updated
 
     def refund(self, amount_cents: int, reference_id: str, refund_id: str) -> str:
         if amount_cents <= 0:

@@ -9,7 +9,13 @@ from ..core.database import DatabaseManager
 from ..core.localization import LocalizationService
 from ..core.logging_audit import AuditLogger
 from ..core.security import DBAuthManager
-from ..peripherals.hal import CashDrawer, PaymentTerminal, ReceiptPrinter
+from ..peripherals.escpos import (
+    DeviceFileEscPosTransport,
+    EscPosCashDrawer,
+    EscPosReceiptPrinter,
+    TcpEscPosTransport,
+)
+from ..peripherals.hal import CashDrawer, PaymentTerminal, ReceiptPrinter, TcpTransportConfig
 from ..peripherals.payment_driver import SimulatedPaymentTerminal
 from ..peripherals.simulated_devices import SimulatedCashDrawer, SimulatedReceiptPrinter
 from .cash import CashManager
@@ -41,6 +47,16 @@ class RegisterServices:
     payment_terminal: PaymentTerminal
 
 
+def _build_printer_and_drawer(config: StoreConfig) -> tuple[ReceiptPrinter, CashDrawer]:
+    if config.printer_mode == "tcp":
+        transport = TcpEscPosTransport(TcpTransportConfig(config.printer_host, config.printer_port))
+        return EscPosReceiptPrinter(transport, paper_mm=config.printer_paper_mm), EscPosCashDrawer(transport)
+    if config.printer_mode == "device_file":
+        transport = DeviceFileEscPosTransport(config.printer_device)
+        return EscPosReceiptPrinter(transport, paper_mm=config.printer_paper_mm), EscPosCashDrawer(transport)
+    return SimulatedReceiptPrinter(), SimulatedCashDrawer()
+
+
 def build_services(
     db: DatabaseManager,
     config: StoreConfig,
@@ -51,8 +67,7 @@ def build_services(
     audit = AuditLogger(db)
     auth = DBAuthManager(db, secret_key=secret_key)
     localization = LocalizationService(db, config.resolved_country, config.default_country_fields)
-    drawer = SimulatedCashDrawer()
-    printer = SimulatedReceiptPrinter()
+    printer, drawer = _build_printer_and_drawer(config)
     payment_terminal = payment_terminal or SimulatedPaymentTerminal()
     return RegisterServices(
         db=db,
