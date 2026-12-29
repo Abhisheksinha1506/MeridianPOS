@@ -1,0 +1,41 @@
+# Verifies the Android (Termux) installer and runtime guards in an isolated Termux-like environment.
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax-check Android installer
+        run: sh -n deploy/install_android.sh
+
+      - name: Install and verify in simulated Termux environment
+        run: |
+          export ANDROID_ROOT=/system
+          export PREFIX="$RUNNER_TEMP/termux-prefix"
+          export HOME="$RUNNER_TEMP/termux-home"
+          mkdir -p "$PREFIX" "$HOME/.termux"
+
+          sh deploy/install_android.sh
+
+          test -x "$PREFIX/bin/meridian-pos"
+          test -x "$PREFIX/bin/meridian-waystation"
+          test -f "$HOME/.config/meridian-pos/store.ini"
+          test -f "$HOME/.config/meridian-pos/manifest.key"
+          test -x "$HOME/.termux/boot/start-meridian-waystation.sh"
+          test "$(stat -c '%a' "$HOME/.config/meridian-pos/manifest.key")" = "600"
+
+          "$PREFIX/bin/meridian-pos" sale-demo
+          if "$PREFIX/bin/meridian-pos" provision-resume --apply-os 2>android_err.txt; then exit 1; fi
+          grep -q "Android" android_err.txt
