@@ -24,6 +24,8 @@ Built to keep checkout lines moving even when the internet drops, MeridianPOS co
 
 ## Architecture
 
+![MeridianPOS Architecture](docs/architecture.svg)
+
 ```mermaid
 flowchart TB
     CLI["meridian_pos.cli<br/>(Unified CLI & Console)"] --> Core["meridian_pos.core<br/>(Config, SQLite, Localization, Auth/RBAC, Ed25519 Signing, Backup)"]
