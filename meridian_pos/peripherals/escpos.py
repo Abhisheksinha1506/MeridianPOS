@@ -6,7 +6,9 @@ using only the Python standard library.
 
 from __future__ import annotations
 
+import re
 import socket
+import textwrap
 from pathlib import Path
 from typing import Protocol
 
@@ -18,6 +20,8 @@ GS_CUT_PARTIAL = b"\x1dV\x42\x00"
 ESC_DRAWER_KICK = b"\x1bp\x00\x19\xfa"
 
 PAPER_WIDTHS = {58: 32, 80: 42}
+_RULE = re.compile(r"([=-])\1{9,}")
+_AMOUNT_LINE = re.compile(r"(?P<label>.*\S)\s+(?P<amount>[A-Z]{3} -?\d+\.\d{2})")
 
 
 class EscPosTransport(Protocol):
@@ -61,12 +65,34 @@ class DeviceFileEscPosTransport:
             ) from exc
 
 
+def fit_line(line: str, width: int) -> list[str]:
+    """Fit one receipt line to the paper without losing text. An amount at the end stays at the right edge."""
+    text = line.strip()
+    if _RULE.fullmatch(text):
+        return [text[0] * width]
+    if len(line.rstrip()) <= width:
+        return [line.rstrip()]
+    indent = " " * (len(line) - len(line.lstrip()))
+    amount_line = _AMOUNT_LINE.fullmatch(text)
+    if amount_line is None:
+        if len(text) <= width:  # A centered line of wider paper.
+            return [text.center(width).rstrip()]
+        return textwrap.wrap(text, width, initial_indent=indent, subsequent_indent=indent)
+    label, amount = " ".join(amount_line["label"].split()), amount_line["amount"]
+    lines = textwrap.wrap(label, width, initial_indent=indent, subsequent_indent=indent)
+    if len(lines[-1]) + 1 + len(amount) <= width:
+        lines[-1] += amount.rjust(width - len(lines[-1]))
+    else:
+        lines.append(amount.rjust(width))
+    return lines
+
+
 def format_escpos_receipt(receipt_text: str, paper_mm: int = 80, cut: bool = True) -> bytes:
-    """Encode receipt text into raw ESC/POS bytes wrapped to 58mm (32 chars) or 80mm (42 chars)."""
+    """Encode receipt text into raw ESC/POS bytes, refitted to 58mm (32 chars) or 80mm (42 chars)."""
     if paper_mm not in PAPER_WIDTHS:
         raise ValueError("paper_mm must be 58 or 80.")
     width = PAPER_WIDTHS[paper_mm]
-    lines = [line[:width] for line in receipt_text.splitlines()]
+    lines = [part for line in receipt_text.splitlines() for part in fit_line(line, width)]
     payload = "\n".join(lines).encode("ascii", errors="replace")
     parts = [ESC_INIT, payload, b"\n\n\n\n"]
     if cut:

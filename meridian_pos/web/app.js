@@ -4,6 +4,7 @@
 // The session token lives in this variable only: a reload logs the user out.
 let session = null;
 let localization = null;
+let paymentsByHand = false;  // Staff take card, UPI, and voucher payments elsewhere and enter the reference.
 let expiredUser = "";  // Whose session ended by itself; that user gets the open order back.
 let screen = "";
 let refreshTimer = 0;
@@ -13,6 +14,7 @@ const OPERATOR_ROLES = ["cashier", ...APPROVER_ROLES];
 const KITCHEN_ROLES = [...OPERATOR_ROLES, "display"];
 const TOUCH_ROLES = ["technician", "admin"];
 const TENDERS = { cash: "Cash", card: "Card", upi: "UPI", meal_voucher: "Meal voucher" };
+const CASH_OUT = ["safe_drop", "pickup", "paid_out"];  // These need a supervisor.
 const MOVEMENTS = {
   float_in: "Float in", paid_in: "Paid in", safe_drop: "Safe drop", pickup: "Pickup", paid_out: "Paid out",
 };
@@ -37,8 +39,10 @@ const locProfile = () => (localization && localization.profile) || {
   default_language: "en-IN",
   tenders: ["cash", "card", "upi", "meal_voucher"],
 };
+const storeFields = () => (localization && localization.fields) || {};
 const activeTenders = () => Object.fromEntries(
-  Object.entries(TENDERS).filter(([key]) => locProfile().tenders.includes(key))
+  Object.entries(TENDERS).filter(([key]) => locProfile().tenders.includes(key)
+    && !(key === "upi" && paymentsByHand && !storeFields().upi_id))
 );
 
 // --- helpers -----------------------------------------------------------------
@@ -104,7 +108,7 @@ async function api(path, body) {
     logout(ended);
     throw Object.assign(new Error(ended), { expired: true });
   }
-  throw new Error(data.error);
+  throw Object.assign(new Error(data.error), { held: data.payment_held === true });
 }
 
 // Run an action from a button or form: block a second press and show any error.
@@ -183,6 +187,23 @@ function approval() {
   };
 }
 
+// Draw a QR code from rows of "1" and "0", with the light border that scanners need.
+function qrCode(rows, label) {
+  const border = 4;
+  const size = rows.length + 2 * border;
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+  svg.setAttribute("class", "qr");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", label);
+  const path = document.createElementNS(namespace, "path");
+  path.setAttribute("d", rows.flatMap((row, y) => Array.from(row, (module, x) =>
+    (module === "1" ? `M${x + border} ${y + border}h1v1h-1z` : ""))).join(""));
+  svg.append(path);
+  return svg;
+}
+
 // --- kiosk and touch ---------------------------------------------------------
 
 const pressed = new Set();
@@ -239,6 +260,7 @@ function logout(message = "") {
   session = null;
   clearInterval(refreshTimer);
   byId("bar").hidden = true;
+  byId("simulated").hidden = true;
   if (byId("dialog").open) closeDialog();
   showLogin();
   notify(message, Boolean(message));
@@ -258,6 +280,8 @@ async function start() {
   try {
     const me = await api("/api/me");
     if (me.localization) localization = me.localization;
+    paymentsByHand = me.payment_mode === "manual";
+    byId("simulated").hidden = !me.payments_simulated;
   } catch { /* fallback to default profile */ }
   const allowed = Object.keys(SCREENS).filter((name) => !SCREENS[name].roles || SCREENS[name].roles.includes(session.role));
   byId("tabs").replaceChildren(...allowed.map((name) =>
@@ -425,7 +449,7 @@ function showOpenShift(businessDate) {
 
 function productButton(product) {
   return h("button", { type: "button", className: "product", onclick: (event) => run(event.currentTarget, () => pick(product)) },
-    h("span", {}, product.name), h("small", {}, `${rupees(product.unit_price_paise)} + ${locProfile().tax_name}`));
+    h("span", {}, product.name), h("small", {}, `${rupees(product.unit_price_paise)} ${product.tax_inclusive ? "incl." : "+"} ${locProfile().tax_name}`));
 }
 
 async function pick(product) {
@@ -480,7 +504,7 @@ async function refreshTicket() {
   const heldBar = heldTickets.length
     ? h("div", { className: "actions" }, heldTickets.map((_, i) =>
       button(`Recall #${i + 1}`, async () => { recallTicket(i); await refreshTicket(); })))
-    : null;
+    : "";  // replaceChildren would show null as text.
   if (!priced) {
     box.replaceChildren(h("h2", {}, "Order"), heldBar, h("p", { className: "muted" }, "Choose a product to start."));
     return;
@@ -498,6 +522,7 @@ async function refreshTicket() {
       priced.discount_paise ? [h("dt", {}, "Discount"), h("dd", {}, rupees(-priced.discount_paise))] : null,
       h("dt", {}, `Before ${locProfile().tax_name}`), h("dd", {}, rupees(priced.subtotal_paise)),
       h("dt", {}, locProfile().tax_name), h("dd", {}, rupees(priced.tax_paise)),
+      priced.round_off_paise ? [h("dt", {}, "Round off"), h("dd", {}, rupees(priced.round_off_paise))] : null,
       h("dt", { className: "total" }, "Total"), h("dd", { className: "total" }, rupees(priced.total_paise))),
     h("div", { className: "actions" },
       button("Clear", async () => { assertEditable(); resetTicket(); await refreshTicket(); }),
@@ -528,12 +553,9 @@ function showPayment() {
   const rows = h("div", {});
   const inputs = [];
   const addRow = (type, amount) => {
-    const kind = select(activeTenders(), { value: type, "aria-label": "Payment type" });
-    kind.value = type;
-    const value = moneyInput(amount);
-    value.setAttribute("aria-label", `Amount in ${locProfile().currency_code}`);
-    inputs.push({ kind, value });
-    rows.append(h("div", { className: "tender" }, kind, value));
+    const row = tenderRow(type, amount);
+    inputs.push(row);
+    rows.append(row.element);
   };
   addRow("cash", plain(total));
   const approver = ticket.priced.discount_paise ? approval() : { fields: [], value: () => null };
@@ -545,8 +567,7 @@ function showPayment() {
     }
     const body = {
       lines: ticket.lines,
-      tenders: inputs.map(({ kind, value }) => ({ type: kind.value, amount_paise: paise(value.value) }))
-        .filter((tender) => tender.amount_paise > 0),
+      tenders: inputs.map((row) => row.tender()).filter((tender) => tender.amount_paise > 0),
       expected_total_paise: total,
       idempotency_key: ticket.key,
     };
@@ -558,13 +579,63 @@ function showPayment() {
   }));
 }
 
+// One payment of a sale. Without a payment terminal, staff take it elsewhere and enter its reference.
+function tenderRow(type, amount) {
+  const kind = select(activeTenders(), { "aria-label": "Payment type" });
+  kind.value = type;
+  const value = moneyInput(amount);
+  value.setAttribute("aria-label", `Amount in ${locProfile().currency_code}`);
+  const reference = h("input", {
+    type: "text", autocomplete: "off", autocapitalize: "characters", maxLength: 35, minLength: 4, required: true,
+  });
+  const details = h("div", { className: "by-hand" });
+  const lock = (locked) => { kind.disabled = locked; value.disabled = locked; };
+
+  const render = (qr) => {
+    lock(Boolean(qr));  // The customer pays the amount in the code, so it must not change any more.
+    details.replaceChildren();
+    if (!paymentsByHand || kind.value === "cash") return;
+    if (kind.value !== "upi") {
+      details.append(h("p", { className: "muted" }, "Take this payment on your own device first."),
+        field("Approval code or reference (never the card number)", reference));
+      return;
+    }
+    if (!qr) {
+      details.append(button("Show UPI QR code", async () => {
+        render(await api("/api/payments/upi-qr", { amount_paise: paise(value.value), idempotency_key: ticket.key }));
+        reference.focus();
+      }));
+      return;
+    }
+    details.append(qrCode(qr.rows, `UPI QR code for ${value.value} to ${qr.upi_id}`),
+      h("p", {}, `${rupees(paise(value.value))} to ${qr.upi_id}. Check on your phone or bank app that the money arrived.`),
+      field("UPI reference (UTR)", reference),
+      button("Change payment", async () => { reference.value = ""; render(null); }));
+  };
+  kind.addEventListener("change", () => { reference.value = ""; render(null); });
+  render(null);
+
+  return {
+    element: h("div", { className: "tender-row" }, h("div", { className: "tender" }, kind, value), details),
+    tender: () => {
+      const tender = { type: kind.value, amount_paise: paise(value.value) };
+      if (paymentsByHand && tender.type !== "cash" && tender.amount_paise > 0) {
+        if (!reference.isConnected) throw new Error("Show the UPI QR code and take the payment first.");
+        tender.reference = reference.value;
+      }
+      return tender;
+    },
+  };
+}
+
 async function sendPayment() {
   let receipt;
   try {
     receipt = await api("/api/sales", ticket.sent);
   } catch (error) {
-    // Any other answer means that nothing was sold. An ended session says nothing about an earlier try.
-    if (!error.offline && !error.expired) ticket.sent = null;
+    // Any other answer means that nothing was sold, unless the customer has paid already.
+    // An ended session says nothing about an earlier try.
+    if (!error.offline && !error.expired && !error.held) ticket.sent = null;
     throw error;
   }
   resetTicket();
@@ -581,10 +652,47 @@ function showDocument(title, text, warnings) {
 }
 
 async function showFindSale() {
+  const { returns: waiting } = await api("/api/returns/pending");
   const invoice = h("input", { type: "text", autocomplete: "off", placeholder: "FY26-27/000001", required: true });
   openDialog("Return or void", form("Find sale", [field("Invoice number", invoice)], async () => {
     showReturn(await api(`/api/sales?invoice=${encodeURIComponent(invoice.value.trim())}`));
+  }), waiting.length ? [h("h3", {}, "Waiting for a refund"), h("div", { className: "actions" }, waiting.map((item) =>
+    button(`${item.invoice_no}, ${rupees(item.total_paise)}`, async () => showRefunds(item))))] : []);
+}
+
+// The money goes back outside this app, so staff confirm each refund before the credit note is issued.
+function showRefunds(pending) {
+  const inputs = pending.refunds_due.map((due) => ({
+    due, input: h("input", { type: "text", autocomplete: "off", maxLength: 35, minLength: 4, required: true }),
   }));
+  openDialog(`Refund ${rupees(pending.total_paise)}`,
+    h("p", {}, "Make each refund on your own device, then enter its reference. The credit note prints after that."),
+    form("Refunds are done", inputs.map(({ due, input }) =>
+      field(`${TENDERS[due.tender_type]} ${rupees(due.amount_paise)}, paid with ${due.paid_reference}`, input)), async () => {
+      showCreditNote(await api("/api/returns/confirm", {
+        return_id: pending.return_id,
+        references: Object.fromEntries(inputs.map(({ due, input }) => [due.refund_id, input.value])),
+      }));
+    }),
+    h("div", { className: "actions" }, h("button", { type: "button", onclick: () => showCancelReturn(pending) }, "Cancel this return")));
+}
+
+function showCancelReturn(pending) {
+  const approver = approval();
+  openDialog("Cancel this return", h("p", {}, "Only if no money was given back yet. The sale stays as it was."),
+    form("Cancel return", approver.fields, async () => {
+      const body = { return_id: pending.return_id };
+      const approvedBy = approver.value();
+      if (approvedBy) body.approver = approvedBy;
+      await api("/api/returns/cancel", body);
+      closeDialog();
+      notify("The return was cancelled.");
+    }));
+}
+
+function showCreditNote(note) {
+  showDocument(`Give back ${rupees(note.cash_refund_paise)} in cash`, note.receipt_text,
+    note.device_warning ? [`The credit note is saved, but ${note.device_warning}.`] : []);
 }
 
 function showReturn(sale) {
@@ -612,8 +720,8 @@ function showReturn(sale) {
         .map(({ line, input }) => [line.line_id, Number(input.value)]));
     }
     const note = await api(whole.checked ? "/api/voids" : "/api/returns", body);
-    showDocument(`Give back ${rupees(note.cash_refund_paise)} in cash`, note.receipt_text,
-      note.device_warning ? [`The credit note is saved, but ${note.device_warning}.`] : []);
+    if (note.refunds_due.length) showRefunds(note);
+    else showCreditNote(note);
   }));
 }
 
@@ -622,9 +730,20 @@ async function showCashMovement() {
   const kind = select(MOVEMENTS);
   const amount = moneyInput();
   const reason = h("input", { type: "text", autocomplete: "off", maxLength: 200, required: true });
-  openDialog("Cash in or out", form("Record", [field("Type", kind), field(`Amount (${locProfile().currency_symbol})`, amount), field("Reason", reason)],
+  const approver = approval();
+  const showApproval = () => approver.fields.forEach((fieldset) => {
+    fieldset.hidden = !CASH_OUT.includes(kind.value);
+    fieldset.disabled = fieldset.hidden;
+  });
+  kind.addEventListener("change", showApproval);
+  showApproval();
+  openDialog("Cash in or out", form("Record", [field("Type", kind), field(`Amount (${locProfile().currency_symbol})`, amount),
+    field("Reason", reason), ...approver.fields],
     async () => {
-      await api("/api/cash", { type: kind.value, amount_paise: paise(amount.value), reason: reason.value, idempotency_key: key });
+      const body = { type: kind.value, amount_paise: paise(amount.value), reason: reason.value, idempotency_key: key };
+      const approvedBy = CASH_OUT.includes(kind.value) ? approver.value() : null;
+      if (approvedBy) body.approver = approvedBy;
+      await api("/api/cash", body);
       closeDialog();
       notify(`${MOVEMENTS[kind.value]} of ${rupees(paise(amount.value))} recorded.`);
     }));
@@ -758,14 +877,14 @@ function countrySetupPanel(locData) {
     fieldInputs = {};
     const currentValues = countrySelect.value === locData.country ? (locData.fields || {}) : {};
     dynamicFields.replaceChildren(...profile.fields.map((spec) => {
-      const input = h("input", {
+      const input = spec.choices.length ? select(Object.fromEntries(spec.choices)) : h("input", {
         type: "text",
-        value: currentValues[spec.key] || "",
         placeholder: spec.placeholder || "",
         maxLength: spec.max_length || 120,
         required: Boolean(spec.required),
         autocomplete: "off",
       });
+      input.value = currentValues[spec.key] || "";
       fieldInputs[spec.key] = input;
       return field(`${spec.label}${spec.required ? " *" : ""}`, input);
     }));
@@ -809,11 +928,16 @@ async function showStockAdjust() {
     }));
 }
 
+function roundOffRow(amount) {
+  return amount ? [["Round off in net", rupees(amount)]] : [];
+}
+
 function showXReport(target, report) {
   target.replaceChildren(h("h3", {}, `X-report, ${report.business_date}`), table(["", "Amount"], [
     [`Sales (${report.sales.count})`, rupees(report.sales.total_paise)],
     ["Returns and voids", rupees(report.returns.total_paise)],
     ["Net", rupees(report.net.total_paise)],
+    ...roundOffRow(report.sales.round_off_paise - report.returns.round_off_paise),
     [`${locProfile().tax_name} in net`, rupees(report.net.tax_paise)],
     ...Object.entries(report.tenders).map(([kind, amounts]) => [TENDERS[kind], rupees(amounts.net_paise)]),
     ["Expected cash", rupees(report.expected_cash_paise)]], ""));
@@ -826,6 +950,7 @@ function showZReport(target, report) {
     [`Sales (${report.ReceiptCount})`, rupees(report.GrossCents)],
     ["Returns and voids", rupees(report.ReturnCents ?? 0)],
     ["Net", rupees(net)],
+    ...roundOffRow((report.RoundOffCents ?? 0) - (report.ReturnRoundOffCents ?? 0)),
     [`${locProfile().tax_name} in net`, rupees(report.NetTaxCents ?? report.TaxCents)],
     ...(report.Tenders || []).map((tender) => [TENDERS[tender.type], rupees(tender.net_cents)]),
     ["Total sales to date", rupees(report.CumulativeGrossCents)]], ""));

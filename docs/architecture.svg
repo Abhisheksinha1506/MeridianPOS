@@ -61,7 +61,7 @@
   <text x="638" y="206" class="human">or split payments on one</text>
   <text x="638" y="226" class="human">bill. Double-clicks never</text>
   <text x="638" y="250" class="human">create duplicate charges.</text>
-  <text x="638" y="286" class="tech">Idempotent • UPI Webhook</text>
+  <text x="638" y="286" class="tech">Idempotent • Staff-confirmed</text>
 
   <path d="M 868 218 L 898 218" class="wire"/>
 
@@ -92,8 +92,8 @@
 
   <rect x="425" y="366" width="350" height="225" class="card-hero"/>
   <text x="447" y="398" class="card-title">Prevents Theft &amp; Cash Leaks</text>
-  <text x="447" y="426" class="human">• Manager PIN required for voids, refunds,</text>
-  <text x="447" y="446" class="human">  discounts &amp; manual drawer opens</text>
+  <text x="447" y="426" class="human">• Supervisor login for voids, refunds,</text>
+  <text x="447" y="446" class="human">  discounts, cash out &amp; drawer opens</text>
   <text x="447" y="474" class="human">• Blind shift close spots cash variance</text>
   <text x="447" y="498" class="human">• Immutable end-of-day Z-reports</text>
   <text x="447" y="544" class="tech">RBAC (PBKDF2) • AuditLog</text>
@@ -108,5 +108,5 @@
   <text x="822" y="544" class="tech">Ed25519 Signed Manifests</text>
   <text x="822" y="564" class="tech">Python 3.11+ Stdlib • Zero SaaS Fees</text>
 
-  <text x="50" y="630" class="subtitle">MeridianPOS — Built for QSR, cafes &amp; retail counters • 230 automated tests • Verified on Linux, Windows &amp; Android</text>
+  <text x="50" y="630" class="subtitle">MeridianPOS — Built for QSR, cafes &amp; retail counters • Automated tests • Runs on Linux, Windows &amp; Android</text>
 </svg>

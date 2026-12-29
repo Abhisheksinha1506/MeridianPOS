@@ -110,12 +110,12 @@ class UpdateManager:
             self._audit.record("updates", "stage", str(exc), level="ERROR")
             return UpdateStatus.FAILED
 
-        msg = f"Installed {package.filename} (v{package.version})"
-        self._record_ledger(package, UpdateStatus.INSTALLED, msg)
+        msg = f"Staged {package.filename} (v{package.version})"
+        self._record_ledger(package, UpdateStatus.STAGED, msg)
         if package.requires_reboot:
             msg += "; reboot required"
-        self._audit.record("updates", "install", msg)
-        return UpdateStatus.INSTALLED
+        self._audit.record("updates", "stage", msg)
+        return UpdateStatus.STAGED
 
     def _stage(self, package: UpdatePackage, source_file: Path) -> None:
         """Copy the package next to the current copy, check it, then swap the two folders.
@@ -180,7 +180,7 @@ class UpdateManager:
         results = {}
         for package in packages:
             if self._is_staged(package):
-                results[package.package_id] = UpdateStatus.INSTALLED
+                results[package.package_id] = UpdateStatus.STAGED
             else:
                 results[package.package_id] = self.apply_package(package, source_dir / package.filename)
         with self._db.transaction(immediate=True) as conn:
@@ -205,7 +205,7 @@ class UpdateManager:
         with self._db.transaction() as conn:
             row = conn.execute(
                 "SELECT 1 FROM update_ledger WHERE package_id = ? AND version = ? AND checksum = ? AND status = ?",
-                (package.package_id, package.version, package.sha256, UpdateStatus.INSTALLED.value),
+                (package.package_id, package.version, package.sha256, UpdateStatus.STAGED.value),
             ).fetchone()
         return row is not None and (self._staging_dir / package.package_id / package.filename).is_file()
 
@@ -228,7 +228,7 @@ class UpdateManager:
         """Render the update ledger as a structured XML status report."""
         root = ET.Element("update_ledger", terminal_id=self._config.terminal_id)
         buckets = {
-            UpdateStatus.INSTALLED.value: ET.SubElement(root, "installed"),
+            UpdateStatus.STAGED.value: ET.SubElement(root, "staged"),
             UpdateStatus.NOT_APPLICABLE.value: ET.SubElement(root, "not_applicable"),
             UpdateStatus.FAILED.value: ET.SubElement(root, "failed"),
             UpdateStatus.BAD_CHECKSUM.value: ET.SubElement(root, "bad_checksum"),

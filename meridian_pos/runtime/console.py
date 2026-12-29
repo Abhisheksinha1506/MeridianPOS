@@ -5,7 +5,9 @@ from __future__ import annotations
 import cmd
 import shlex
 import sqlite3
+import sys
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import IO, Callable
@@ -14,13 +16,14 @@ from zoneinfo import ZoneInfo
 from ..core.localization import format_money
 from ..core.security import APPROVERS, SecurityError, SessionToken
 from ..peripherals.hal import PeripheralError
+from ..peripherals.qr import qr_as_text
 from .cart import Cart, Discount
-from .payments import CASH, TENDER_NAMES, Tender
+from .payments import CASH, TENDER_NAMES, Tender, clean_reference
 from .cash import MOVEMENT_SIGNS
 from .register import SaleReceipt, Shift
 from .reports import x_report
-from .returns import CreditNote
-from .services import RegisterServices
+from .returns import CreditNote, RefundDue
+from .services import RegisterServices, upi_payment_rows
 
 EXPECTED_ERRORS = (ValueError, RuntimeError, SecurityError, PeripheralError, OSError, sqlite3.Error)
 
@@ -94,6 +97,16 @@ class RegisterConsole(cmd.Cmd):
     def _print(self, text: str) -> None:
         self.stdout.write(text + "\n")
 
+    def _ask(self, prompt: str) -> str:
+        """Ask for one value in the middle of a command."""
+        if self.use_rawinput and self.stdin is sys.stdin:
+            try:
+                return input(prompt).strip()
+            except EOFError:  # Ctrl+D answers with nothing.
+                return ""
+        self.stdout.write(prompt)
+        return self.stdin.readline().strip()
+
     def _money(self, minor_units: int) -> str:
         return format_money(minor_units, self._services.localization.current().profile.currency_code)
 
@@ -120,7 +133,7 @@ class RegisterConsole(cmd.Cmd):
         return shift
 
     def _new_sale(self) -> None:
-        self._cart = Cart(tax_system=self._services.localization.current().profile.tax_system)
+        self._cart = Cart.for_store(self._services.localization.current())
         self._approval: SessionToken | None = None
         self._sale_key = str(uuid.uuid4())
 
@@ -174,11 +187,15 @@ class RegisterConsole(cmd.Cmd):
         self._print(f"Day total: {self._money(report.day_total_paise)} in {report.day_sale_count} sale(s)")
 
     def do_cash(self, arg: str) -> None:
-        """cash <type> <paise> <reason> - types: float_in, paid_in, safe_drop, pickup, paid_out"""
+        """cash <type> <paise> <reason> - types: float_in, paid_in, safe_drop, pickup, paid_out; the last three need a supervisor"""
         token = self._require_login()
         kind, amount, *reason = self._args(arg, 3, 50, f"cash <{'|'.join(MOVEMENT_SIGNS)}> <paise> <reason>")
         paise = _whole_number(amount, "Amount")
-        self._services.cash.record(token, self._require_shift(), kind, paise, " ".join(reason), str(uuid.uuid4()))
+        shift = self._require_shift()
+        approval = None
+        if MOVEMENT_SIGNS.get(kind, 1) < 0 and token.role not in APPROVERS:
+            approval = self._supervisor_login(self._ask("Supervisor: "))
+        self._services.cash.record(token, shift, kind, paise, " ".join(reason), str(uuid.uuid4()), approval)
         self._print(f"Recorded {kind} of {self._money(paise)}.")
 
     def do_x_report(self, arg: str) -> None:
@@ -210,6 +227,9 @@ class RegisterConsole(cmd.Cmd):
         parts = self._args(arg, 1, 20, "add <sku> [quantity] [modifier ...]")
         quantity = _whole_number(parts[1], "Quantity") if len(parts) > 1 else 1
         product = self._services.catalog.get_product(parts[0])
+        if not self._cart.items:  # The store's tax rules may have changed since the last sale.
+            store = self._services.localization.current()
+            self._cart.tax_system, self._cart.round_off = store.tax_system, store.round_off
         line_id = self._cart.add_item(product, quantity, [product.modifier(code) for code in parts[2:]])
         self._print(f"Added {quantity} x {product.name} as {line_id}. Total {self._money(self._cart.total_paise)}.")
 
@@ -231,7 +251,9 @@ class RegisterConsole(cmd.Cmd):
             self._print(f"{line.quantity:>3} x {line.name:<28} {self._money(line.gross_paise):>14}  {line.line_id}")
             if line.discount_paise:
                 self._print(f"      {'Discount':<28} {self._money(-line.discount_paise):>14}")
-        self._print(f"{self._tax_name()} {self._money(self._cart.cgst_paise + self._cart.sgst_paise)}")
+        self._print(f"{self._tax_name()} {self._money(self._cart.tax_paise)}")
+        if self._cart.round_off_paise:
+            self._print(f"Round off {self._money(self._cart.round_off_paise)}")
         self._print(f"TOTAL {self._money(self._cart.total_paise)}")
 
     def do_clear(self, arg: str) -> None:
@@ -279,10 +301,23 @@ class RegisterConsole(cmd.Cmd):
 
     def _pay(self, tenders: list[Tender]) -> None:
         token = self._require_login()
+        shift = self._require_shift()
+        tenders = [self._confirmed(tender) for tender in tenders]
         receipt = self._services.sales.complete_sale(
-            token, self._require_shift(), self._cart, tenders, self._sale_key, approval=self._approval
+            token, shift, self._cart, tenders, self._sale_key, approval=self._approval
         )
         self._finish_sale(receipt)
+
+    def _confirmed(self, tender: Tender) -> Tender:
+        """Let staff take an electronic payment outside MeridianPOS and enter its reference, if that is the setup."""
+        if tender.tender_type == CASH or self._services.payment_terminal.confirms_payments:
+            return tender
+        name, amount = TENDER_NAMES[tender.tender_type], self._money(tender.amount_paise)
+        if tender.tender_type == "upi":
+            store = self._services.localization.current()
+            self._print(qr_as_text(upi_payment_rows(store, tender.amount_paise, self._sale_key.replace("-", ""))))
+            self._print(f"{amount} to {store.upi_id}. Check that the money arrived.")
+        return replace(tender, reference=clean_reference(self._ask(f"{name} {amount}, reference: ")))
 
     def _finish_sale(self, receipt: SaleReceipt) -> None:
         self._new_sale()
@@ -338,14 +373,40 @@ class RegisterConsole(cmd.Cmd):
 
     def do_finish_returns(self, arg: str) -> None:
         """finish-returns - finish returns whose card or UPI refund was not confirmed"""
-        self._require_login()
+        token = self._require_login()
+        for item in self._services.returns.pending_returns():
+            self._print(f"Return for invoice {item['invoice_no']}, {self._money(item['total_paise'])}")
+            self._show_credit_note(self._confirm_refunds(token, item["return_id"], item["refunds_due"]))
         finished, pending = self._services.returns.finish_pending_returns()
         self._print(f"Finished {finished} return(s), {pending} still pending.")
+
+    def do_cancel_return(self, arg: str) -> None:
+        """cancel-return <invoice-no> [supervisor] - drop a return that still waits for its refund"""
+        token = self._require_login()
+        invoice_no, *approver = self._args(arg, 1, 2, "cancel-return <invoice-no> [supervisor]")
+        waiting = [item for item in self._services.returns.pending_returns() if item["invoice_no"] == invoice_no]
+        if not waiting:
+            raise ValueError(f"No return of {invoice_no} waits for a refund.")
+        self._services.returns.cancel_return(token, waiting[-1]["return_id"], self._approval_for(token, approver))
+        self._print(f"Return of {invoice_no} cancelled.")
+
+    def _confirm_refunds(self, token: SessionToken, return_id: str, refunds_due: tuple[RefundDue, ...]) -> CreditNote:
+        """Ask for the reference of each refund that staff make outside MeridianPOS."""
+        references = {}
+        for due in refunds_due:
+            name, amount = TENDER_NAMES[due.tender_type], self._money(due.amount_paise)
+            answer = self._ask(f"Refund {amount} by {name} (paid with {due.paid_reference}), then enter its reference: ")
+            if not answer:
+                raise ValueError("The return waits for its refund. Use finish-returns, or cancel-return.")
+            references[due.refund_id] = answer
+        return self._services.returns.confirm_refunds(token, return_id, references)
 
     def _approval_for(self, token: SessionToken, approver: list[str]) -> SessionToken | None:
         return self._supervisor_login(approver[0]) if approver and token.role not in APPROVERS else None
 
     def _show_credit_note(self, note: CreditNote) -> None:
+        if note.refunds_due:
+            note = self._confirm_refunds(self._require_login(), note.return_id, note.refunds_due)
         self._print(note.receipt_text)
         self._print(f"Cash to hand back: {self._money(note.cash_refund_paise)}")
         if note.device_warning:

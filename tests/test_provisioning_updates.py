@@ -73,7 +73,7 @@ class TestProvisioningAndUpdates(unittest.TestCase):
                     sha256=good_sha,
                     constraints=TargetConstraint(markets=["IN"], roles=["POS"], min_image_version="1.0.0"),
                 )
-                self.assertEqual(mgr.apply_package(pkg_ok, pkg_file), UpdateStatus.INSTALLED)
+                self.assertEqual(mgr.apply_package(pkg_ok, pkg_file), UpdateStatus.STAGED)
                 self.assertTrue((staging / "PKG-OK" / "patch-1.0.pkg").is_file())
 
                 xml_ledger = mgr.export_xml_ledger()

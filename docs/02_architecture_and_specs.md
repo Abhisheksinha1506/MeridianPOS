@@ -44,19 +44,20 @@ flowchart TB
 All persistent state is stored in a single SQLite database (`meridian_pos.db`) managed by `meridian_pos.core.database`. `PRAGMA user_version` counts the applied `MIGRATIONS`; add a new entry for each change and never edit a released one:
 - `terminals`: `terminal_id`, `store_id`, `market`, `role`, `ip_address`, `image_version`, `status`, `business_date`, `last_heartbeat`
 - `provisioning_runs`: `run_id`, `terminal_id`, `profile_name`, `status`, `reboot_required`, `started_at`, `completed_at`, `details_json` (finished steps), `profile_json` and `applied_os` (used to resume; a dry run and a real run never continue each other)
-- `update_ledger`: `package_id`, `version`, `status` (`installed`, `not_applicable`, `failed`, `bad_checksum`, `deferred`), `checksum`, `reason`, `updated_at`
-- `sales`: the only source of sales figures for shift totals, Z-reports, and IDC. `sale_id`, `idempotency_key`, `invoice_no`, `financial_year`, `shift_id`, `terminal_id`, `business_date`, `operator`, `status` (`pending_payment`, `committed`), `subtotal_paise`, `cgst_paise`, `sgst_paise`, `total_paise`, `tendered_paise`, `change_paise`, `items_json`, `receipt_text`, `created_at`, `committed_at`
+- `update_ledger`: `package_id`, `version`, `status` (`staged`, `not_applicable`, `failed`, `bad_checksum`, `deferred`), `checksum`, `reason`, `updated_at`
+- `sales`: the only source of sales figures for shift totals, Z-reports, and IDC. `sale_id`, `idempotency_key`, `invoice_no`, `financial_year`, `shift_id`, `terminal_id`, `business_date`, `operator`, `status` (`pending_payment`, `committed`, `cancelled`), `subtotal_paise`, `cgst_paise`, `sgst_paise`, `igst_paise`, `round_off_paise`, `total_paise`, `tendered_paise`, `change_paise`, `items_json`, `receipt_text`, `created_at`, `committed_at`
 - `fiscal_z_reports`: `z_no`, `store_id`, `terminal_id`, `business_date`, `receipt_count`, `void_count`, `gross_cents`, `tax_cents`, `cumulative_gross_cents`, `cumulative_tax_cents`, `xml_payload`, `created_at`. One row per terminal and business date. `*_cents` columns hold minor units (paise)
 - `idc_queue`: written in the same transaction as the sale. `batch_id` (the `sale_id`), `terminal_id`, `payload_json`, `status` (`pending`, `sent`, `failed`), `attempts`, `last_error`, `created_at`, `sent_at`
 - `users`, `products`, `product_modifiers`, `combo_meals`: logins and catalog
-- `shifts`, `cash_movements`: opening float, drops, pickups, paid in and out, counted cash
-- `sale_tenders`, `return_tenders`: each payment and refund, with its state, so that recovery can reverse or finish it
+- `shifts`, `cash_movements`: opening float, drops, pickups, paid in and out, counted cash, and who approved cash taken out
+- `sale_tenders`, `return_tenders`: each payment and refund, with its state, so that recovery can reverse or finish it. `manual` = 1 marks a payment that staff confirmed with a reference; recovery never reverses or confirms it
 - `sale_returns`: credit notes for returns and voids. The original sale never changes
 - `invoice_sequences`, `credit_note_sequences`: one number series per financial year
 - `stock_items`, `stock_movements`: stock level and its history
 - `kitchen_orders`: created with the sale; `queued`, `preparing`, `ready`, `served`
 - `app_state`: small values such as the last applied manifest version
-- `audit_logs`: `id`, `actor`, `action`, `level`, `detail`, `created_at`
+- `audit_logs`: `id`, `actor`, `action`, `level`, `detail`, `created_at`, `entry_hash` (covers the entry and the hash before it; empty for entries from before version 8)
+- `received_batches`: batches saved by `idc-receive`
 
 ---
 
@@ -70,7 +71,9 @@ The `display` role may only call `/api/me`, `/api/kitchen`, and the `BumpOrder` 
 - `POST /api/login`, `GET /api/me`
 - `GET /api/catalog`, `POST /api/cart/price`
 - `GET /api/shift`, `POST /api/shift/open`, `POST /api/shift/close`, `POST /api/cash`
-- `GET /api/sales`, `POST /api/sales`, `POST /api/returns`, `POST /api/voids`. Changes need an `idempotency_key`; the same key gives the same result
+- `GET /api/sales`, `POST /api/sales`, `POST /api/returns`, `POST /api/voids`, `POST /api/payments/upi-qr`. Changes need an `idempotency_key`; the same key gives the same result
+- `GET /api/returns/pending`, `POST /api/returns/confirm`, `POST /api/returns/cancel` (with approval): refunds that staff make outside MeridianPOS. A return or void with `refunds_due` has no credit note until they are confirmed
+- `409` with `payment_held: true` means that the customer has paid but the sale is not saved. Repeat exactly the same request
 - `GET /api/stock`, `POST /api/stock/adjust` (supervisor or admin)
 - `GET /api/kitchen`
 - `GET /api/reports/x`, `GET /api/reports/z` (supervisor or admin)
@@ -81,4 +84,4 @@ The `display` role may only call `/api/me`, `/api/kitchen`, and the `BumpOrder` 
 
 ## 5. Signed Files
 
-Store shares and update folders hold a `manifest.json` of the form `{"payload": {...}, "signature": "..."}`. The signature is an HMAC-SHA256 with the shared manifest key and a separate purpose for each kind of manifest. A terminal refuses a changed manifest, a changed file, and a manifest older than the last one it applied.
+Store shares and update folders hold a `manifest.json` of the form `{"payload": {...}, "signature": "..."}`. The signature is Ed25519, or an HMAC-SHA256 if the key file holds a shared key, with a separate purpose for each kind of manifest. A terminal refuses a changed manifest, a changed file, and a manifest older than the last one it applied.

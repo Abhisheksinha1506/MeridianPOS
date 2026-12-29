@@ -13,7 +13,7 @@ import ssl
 import sys
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +46,15 @@ def enqueue_batch(conn: sqlite3.Connection, terminal_id: str, batch_id: str, pay
             datetime.now(timezone.utc).isoformat(),
         ),
     )
+
+
+def prune_sent(db: DatabaseManager, history_days: int) -> int:
+    """Delete delivered batches older than history_days and return how many. Every other batch is kept."""
+    if history_days < 1:
+        raise ValueError("Batch history must be at least one day.")
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=history_days)).isoformat()
+    with db.transaction(immediate=True) as conn:
+        return conn.execute("DELETE FROM idc_queue WHERE status = 'sent' AND sent_at < ?", (cutoff,)).rowcount
 
 
 MAX_BATCH_BYTES = 4 * 1024 * 1024
@@ -108,7 +117,11 @@ class _IDCHandler(socketserver.StreamRequestHandler):
         if keys is not None and payload.get("terminal_id", terminal_id) != terminal_id:
             return "ERR_AUTH"
         # A resend after a lost ACK keeps the first copy and is acknowledged again.
-        self.server.received_batches.setdefault((terminal_id, batch_id), payload)  # type: ignore[attr-defined]
+        try:
+            self.server.save_batch(terminal_id or "", batch_id, payload)  # type: ignore[attr-defined]
+        except sqlite3.Error as exc:
+            logger.error("IDC batch %s was not saved: %s", batch_id, exc)
+            return "ERR_STORAGE"  # Not a rejection, so the terminal keeps the batch and tries again.
         return "ACK"
 
 
@@ -122,7 +135,10 @@ class _ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 
 class IDCTargetServer:
-    """Lightweight TCP receiver simulating the store-level IDC collector.
+    """TCP receiver for the batches of the store's terminals.
+
+    With a database each batch is committed to received_batches before it is acknowledged.
+    Without one, batches stay in memory, which is for tests only.
 
     keys maps terminal IDs to their HMAC keys. If keys is None, unsigned batches are accepted,
     which is allowed on loopback only.
@@ -134,11 +150,14 @@ class IDCTargetServer:
         port: int = 0,
         keys: dict[str, bytes] | None = None,
         tls: ssl.SSLContext | None = None,
+        db: DatabaseManager | None = None,
     ) -> None:
         if host not in LOOPBACK_HOSTS and (not keys or tls is None):
             raise SecurityError(f"Refusing non-loopback bind '{host}': terminal keys and TLS are required.")
         self._server = _ThreadedTCPServer((host, port), _IDCHandler)
-        self._server.received_batches = {}  # type: ignore[attr-defined]
+        self._db = db
+        self._memory: dict[tuple[str, str], dict[str, Any]] = {}
+        self._server.save_batch = self._save_batch  # type: ignore[attr-defined]
         self._server.keys = keys  # type: ignore[attr-defined]
         self._server.tls = tls  # type: ignore[attr-defined]
         self._thread: threading.Thread | None = None
@@ -149,7 +168,23 @@ class IDCTargetServer:
 
     @property
     def received_batches(self) -> list[dict[str, Any]]:
-        return list(self._server.received_batches.values())  # type: ignore[attr-defined]
+        """Every received batch, oldest first."""
+        if self._db is None:
+            return list(self._memory.values())
+        with self._db.transaction() as conn:
+            rows = conn.execute("SELECT payload_json FROM received_batches ORDER BY rowid").fetchall()
+        return [json.loads(row["payload_json"]) for row in rows]
+
+    def _save_batch(self, terminal_id: str, batch_id: str, payload: dict[str, Any]) -> None:
+        if self._db is None:
+            self._memory.setdefault((terminal_id, batch_id), payload)
+            return
+        with self._db.transaction(immediate=True) as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO received_batches (terminal_id, batch_id, payload_json, received_at) "
+                "VALUES (?, ?, ?, ?)",
+                (terminal_id, batch_id, json.dumps(payload), datetime.now(timezone.utc).isoformat()),
+            )
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)

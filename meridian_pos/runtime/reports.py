@@ -33,12 +33,14 @@ def x_report(db: DatabaseManager, shift_id: str) -> dict[str, Any]:
             "total_paise": totals.sales.total_cents,
             "tax_paise": totals.sales.tax_cents,
             "discount_paise": totals.discount_cents,
+            "round_off_paise": totals.sales.round_off_cents,
         },
         "returns": {
             "return_count": totals.returns.count - totals.void_count,
             "void_count": totals.void_count,
             "total_paise": totals.returns.total_cents,
             "tax_paise": totals.returns.tax_cents,
+            "round_off_paise": totals.returns.round_off_cents,
         },
         "net": {"total_paise": totals.net_cents, "tax_paise": totals.net_tax_cents},
         "tenders": {

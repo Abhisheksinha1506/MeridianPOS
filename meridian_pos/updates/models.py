@@ -14,7 +14,7 @@ _RESERVED_SUFFIXES = (".bak", ".new")
 
 
 class UpdateStatus(str, Enum):
-    INSTALLED = "installed"
+    STAGED = "staged"  # Copied to the staging folder. Nothing installs it.
     NOT_APPLICABLE = "not_applicable"
     FAILED = "failed"
     BAD_CHECKSUM = "bad_checksum"

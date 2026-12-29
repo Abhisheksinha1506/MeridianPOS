@@ -51,6 +51,7 @@ class StoreConfig:
     printer_port: int = 9100
     printer_device: str = "/dev/usb/lp0"
     printer_paper_mm: int = 80
+    payment_mode: str = "manual"
 
     @property
     def resolved_country(self) -> str:
@@ -125,6 +126,8 @@ def _validate(config: StoreConfig) -> None:
         problems.append("printer_port must be 1 to 65535")
     if config.printer_mode not in {"simulated", "tcp", "device_file"}:
         problems.append("printer_mode must be 'simulated', 'tcp', or 'device_file'")
+    if config.payment_mode not in {"manual", "simulated"}:
+        problems.append("payment_mode must be 'manual' or 'simulated'")
     if config.printer_paper_mm not in {58, 80}:
         problems.append("printer_paper_mm must be 58 or 80")
     if problems:
@@ -188,6 +191,7 @@ def load_store_config(config_path: str | Path) -> StoreConfig:
         printer_port=parser.getint("peripherals", "printer_port", fallback=9100),
         printer_device=parser.get("peripherals", "printer_device", fallback="/dev/usb/lp0").strip(),
         printer_paper_mm=parser.getint("peripherals", "printer_paper_mm", fallback=80),
+        payment_mode=os.getenv("MERIDIAN_PAYMENT_MODE", parser.get("peripherals", "payment_mode", fallback="manual")).strip().lower(),
     )
     _validate(config)
     return config

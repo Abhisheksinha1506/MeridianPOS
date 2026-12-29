@@ -172,13 +172,21 @@ class TestCashManagement(SaleTestCase):
         move = self.pos.cash.record
         move(self.cashier, self.shift, "float_in", 5000, "coins", "m1")
         move(self.cashier, self.shift, "paid_in", 1000, "refund from supplier", "m2")
-        move(self.cashier, self.shift, "safe_drop", 8000, "drop", "m3")
-        move(self.cashier, self.shift, "safe_drop", 8000, "drop", "m3")  # Same key: recorded once.
-        move(self.cashier, self.shift, "paid_out", 600, "milk", "m4")
-        move(self.cashier, self.shift, "pickup", 2000, "bank", "m5")
+        move(self.cashier, self.shift, "safe_drop", 8000, "drop", "m3", self.boss)
+        move(self.cashier, self.shift, "safe_drop", 8000, "drop", "m3", self.boss)  # Same key: recorded once.
+        move(self.cashier, self.shift, "paid_out", 600, "milk", "m4", self.boss)
+        move(self.cashier, self.shift, "pickup", 2000, "bank", "m5", self.boss)
         for kind, amount, reason in (("safe_drop", 8001, "x"), ("bribe", 1, "x"), ("paid_in", 0, "x"), ("paid_in", 1, "")):
             with self.subTest(kind=kind), self.assertRaises(ValueError):
-                move(self.cashier, self.shift, kind, amount, reason, f"bad-{kind}-{amount}-{reason}")
+                move(self.cashier, self.shift, kind, amount, reason, f"bad-{kind}-{amount}-{reason}", self.boss)
+        for kind in ("safe_drop", "paid_out", "pickup"):
+            for approval in (None, self.cashier):
+                with self.subTest(kind=kind), self.assertRaises(SecurityError):
+                    move(self.cashier, self.shift, kind, 1, "x", f"alone-{kind}", approval)
+        self.assertEqual(
+            self.rows("SELECT DISTINCT movement_type, approved_by FROM cash_movements ORDER BY rowid"),
+            [("float_in", None), ("paid_in", None), ("safe_drop", "boss1"), ("paid_out", "boss1"), ("pickup", "boss1")],
+        )
         report = self.pos.shifts.close_shift(self.cashier, counted_cash_paise=7900)
         self.assertEqual((report.expected_cash_paise, report.counted_cash_paise, report.variance_paise), (8000, 7900, -100))
         self.assertEqual(

@@ -22,9 +22,10 @@ from ..core.logging_audit import AuditLogger
 from ..core.security import OPERATORS, DBAuthManager, SessionToken
 from ..peripherals.hal import CashDrawer, PaymentTerminal, PeripheralError, PeripheralErrorCode, ReceiptPrinter
 from ..transfer.client import enqueue_batch
+from .cart import round_to_unit
 from .inventory import move_stock
 from .kitchen import cancel_kitchen_order
-from .payments import CASH, TENDER_NAMES
+from .payments import CASH, clean_reference, tender_lines
 from .register import (
     RECEIPT_WIDTH,
     Shift,
@@ -36,12 +37,22 @@ from .register import (
     run_devices,
 )
 
-AMOUNT_FIELDS = ("discount_paise", "subtotal_paise", "cgst_paise", "sgst_paise")
+AMOUNT_FIELDS = ("discount_paise", "subtotal_paise", "cgst_paise", "sgst_paise", "igst_paise")
+
+
+@dataclass(frozen=True)
+class RefundDue:
+    """Refund that staff must make outside MeridianPOS and then confirm with its reference."""
+
+    refund_id: str
+    tender_type: str
+    amount_paise: int
+    paid_reference: str
 
 
 @dataclass(frozen=True)
 class CreditNote:
-    """Committed void or return."""
+    """Void or return. While refunds_due is not empty it is not committed and has no credit note number."""
 
     return_id: str
     credit_note_no: str
@@ -50,10 +61,16 @@ class CreditNote:
     cash_refund_paise: int
     receipt_text: str
     device_warning: str = ""
+    refunds_due: tuple[RefundDue, ...] = ()
 
 
 def _line_id(item: dict[str, Any]) -> str:
     return item.get("line_id") or item["sku"]  # Sales from schema version 1 have no line_id.
+
+
+def _charged(amounts: dict[str, int]) -> int:
+    """Return what the customer paid for these amounts, before any round-off."""
+    return amounts["subtotal_paise"] + amounts["cgst_paise"] + amounts["sgst_paise"] + amounts["igst_paise"]
 
 
 class ReturnService:
@@ -61,6 +78,9 @@ class ReturnService:
 
     A refund cannot be undone, so a return that was interrupted is finished, not cancelled.
     Each refund has its own ID, and the payment terminal makes a repeated refund ID only once.
+
+    Refunds of payments that staff confirmed by hand wait for confirm_refunds(). Nothing else may
+    confirm them, because only staff can see whether the money went back.
     """
 
     def __init__(
@@ -176,6 +196,76 @@ class ReturnService:
             return self._load(return_id)
         return self._finish(return_id, resumed=existing is not None)
 
+    def pending_returns(self) -> list[dict[str, Any]]:
+        """Return this terminal's returns that wait for refunds confirmed by hand, oldest first."""
+        with self._db.transaction() as conn:
+            rows = conn.execute(
+                "SELECT return_id, kind, sales.invoice_no, sale_returns.total_paise, sale_returns.created_at "
+                "FROM sale_returns JOIN sales USING (sale_id) "
+                "WHERE sale_returns.status = 'pending_refund' AND sale_returns.terminal_id = ? ORDER BY sale_returns.rowid",
+                (self._config.terminal_id,),
+            ).fetchall()
+            pending = [{**dict(row), "refunds_due": self._refunds_due(conn, row["return_id"])} for row in rows]
+        return [item for item in pending if item["refunds_due"]]
+
+    @staticmethod
+    def _refunds_due(conn: sqlite3.Connection, return_id: str) -> tuple[RefundDue, ...]:
+        rows = conn.execute(
+            "SELECT refund_id, return_tenders.tender_type, return_tenders.amount_paise, sale_tenders.approval_code "
+            "FROM return_tenders JOIN sale_tenders ON tender_id = sale_tender_id "
+            "WHERE return_id = ? AND return_tenders.manual = 1 AND return_tenders.status = 'refunding' "
+            "ORDER BY return_tenders.rowid",
+            (return_id,),
+        )
+        return tuple(RefundDue(*row) for row in rows)
+
+    def confirm_refunds(self, token: SessionToken, return_id: str, references: dict[str, str]) -> CreditNote:
+        """Record the refunds that staff made outside MeridianPOS, and issue the credit note.
+
+        references maps each refund ID to the reference of the refund. Raises ValueError unless it
+        covers every refund that is still due.
+        """
+        self._auth.verify_token(token, required_roles=OPERATORS)
+        with self._db.transaction(immediate=True) as conn:
+            row = self._own_return(conn, return_id)
+            if row["status"] != "committed":
+                due = {refund.refund_id for refund in self._refunds_due(conn, return_id)}
+                if due != set(references):
+                    raise ValueError("Enter the reference of every refund.")
+                for refund_id, reference in references.items():
+                    conn.execute(
+                        "UPDATE return_tenders SET status = 'refunded', approval_code = ? WHERE refund_id = ?",
+                        (clean_reference(reference), refund_id),
+                    )
+        if row["status"] == "committed":
+            return self._load(return_id)
+        self._audit.record(token.username, "refund_confirmed", f"return={return_id} refunds={len(references)}")
+        return self._finish(return_id, resumed=True)
+
+    def cancel_return(self, token: SessionToken, return_id: str, approval: SessionToken | None = None) -> None:
+        """Drop a return that waits for its refund, as long as no money was refunded electronically."""
+        self._auth.verify_token(token, required_roles=OPERATORS)
+        approved_by = self._auth.require_approver(token, approval, "Cancelling a return")
+        with self._db.transaction(immediate=True) as conn:
+            row = self._own_return(conn, return_id)
+            refunded = conn.execute(
+                "SELECT 1 FROM return_tenders WHERE return_id = ? AND tender_type <> ? "
+                "AND (status <> 'refunding' OR manual = 0)",
+                (return_id, CASH),
+            ).fetchone()
+            if row["status"] != "pending_refund" or refunded or not self._refunds_due(conn, return_id):
+                raise RuntimeError("This return can no longer be cancelled.")
+            self._delete(conn, return_id)
+        self._audit.record(token.username, "return_cancelled", f"return={return_id} approved_by={approved_by}")
+
+    def _own_return(self, conn: sqlite3.Connection, return_id: str) -> sqlite3.Row:
+        row = conn.execute(
+            "SELECT status FROM sale_returns WHERE return_id = ? AND terminal_id = ?", (return_id, self._config.terminal_id)
+        ).fetchone()
+        if row is None:
+            raise ValueError("This return does not exist on this terminal.")
+        return row
+
     def _save_pending(
         self,
         conn: sqlite3.Connection,
@@ -202,15 +292,22 @@ class ReturnService:
 
         items = [self._return_line(sold, returned, line_id, qty) for line_id, qty in quantities.items()]
         amounts = {name: sum(item[name] for item in items) for name in AMOUNT_FIELDS}
-        total = amounts["subtotal_paise"] + amounts["cgst_paise"] + amounts["sgst_paise"]
+        exact = _charged(amounts)
+        round_off = 0
+        if sale["round_off_applied"]:
+            # Round the running total, so that all returns together equal the rounded sale.
+            before = sum(_charged(line) for line in returned.values())
+            round_off = round_to_unit(before + exact) - round_to_unit(before) - exact
+        total = exact + round_off
         return_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
         conn.execute(
             """
             INSERT INTO sale_returns
             (return_id, idempotency_key, sale_id, kind, shift_id, terminal_id, business_date, operator, approved_by,
-             reason, status, subtotal_paise, cgst_paise, sgst_paise, total_paise, items_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_refund', ?, ?, ?, ?, ?, ?)
+             reason, status, subtotal_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise,
+             items_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_refund', ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 return_id,
@@ -226,6 +323,8 @@ class ReturnService:
                 amounts["subtotal_paise"],
                 amounts["cgst_paise"],
                 amounts["sgst_paise"],
+                amounts["igst_paise"],
+                round_off,
                 total,
                 json.dumps(items),
                 now,
@@ -242,7 +341,7 @@ class ReturnService:
             for item in json.loads(row["items_json"]):
                 line = totals.setdefault(item["line_id"], dict.fromkeys(("qty", *AMOUNT_FIELDS), 0))
                 for name in line:
-                    line[name] += item[name]
+                    line[name] += item.get(name, 0)
         return totals
 
     @staticmethod
@@ -265,11 +364,12 @@ class ReturnService:
         }
         return {**item, **amounts, "line_id": line_id, "qty": quantity}
 
-    @staticmethod
-    def _plan_refunds(conn: sqlite3.Connection, return_id: str, sale_id: str, total: int, now: str) -> None:
+    def _plan_refunds(
+        self, conn: sqlite3.Connection, return_id: str, sale_id: str, total: int, now: str
+    ) -> None:
         tenders = conn.execute(
             """
-            SELECT tender_id, tender_type,
+            SELECT tender_id, tender_type, manual,
                    amount_paise - (SELECT COALESCE(SUM(amount_paise), 0) FROM return_tenders
                                    WHERE sale_tender_id = tender_id) AS refundable
             FROM sale_tenders WHERE sale_id = ? AND status = 'settled'
@@ -283,16 +383,19 @@ class ReturnService:
             if amount == 0:
                 continue
             left -= amount
+            is_cash = tender["tender_type"] == CASH
+            by_hand = not is_cash and (tender["manual"] or not self._terminal.confirms_payments)
             conn.execute(
                 "INSERT INTO return_tenders (refund_id, return_id, sale_tender_id, tender_type, amount_paise, status, "
-                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "manual, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     str(uuid.uuid4()),
                     return_id,
                     tender["tender_id"],
                     tender["tender_type"],
                     amount,
-                    "refunded" if tender["tender_type"] == CASH else "refunding",
+                    "refunded" if is_cash else "refunding",
+                    int(by_hand),
                     now,
                 ),
             )
@@ -300,14 +403,20 @@ class ReturnService:
             raise ValueError("The sale's payments do not cover this refund.")
 
     def finish_pending_returns(self) -> tuple[int, int]:
-        """Finish this terminal's interrupted returns. Returns (finished, still pending)."""
+        """Finish this terminal's interrupted returns, except those that need confirm_refunds().
+
+        Returns (finished, still pending).
+        """
         with self._db.transaction() as conn:
             pending = conn.execute(
                 "SELECT return_id FROM sale_returns WHERE status = 'pending_refund' AND terminal_id = ?",
                 (self._config.terminal_id,),
             ).fetchall()
+            by_hand = {row["return_id"] for row in pending if self._refunds_due(conn, row["return_id"])}
         finished = 0
         for row in pending:
+            if row["return_id"] in by_hand:  # Only staff know whether this money went back.
+                continue
             try:
                 self._finish(row["return_id"], resumed=True)
                 finished += 1
@@ -322,6 +431,9 @@ class ReturnService:
                 "WHERE return_id = ? AND tender_type <> ? ORDER BY rowid",
                 (return_id, CASH),
             ).fetchall()
+            due = self._refunds_due(conn, return_id)
+        if due:
+            return replace(self._load(return_id), refunds_due=due)
         nothing_refunded = not resumed and all(row["status"] == "refunding" for row in refunds)
         for row in refunds:
             if row["status"] == "refunded":
@@ -362,8 +474,12 @@ class ReturnService:
 
     def _cancel(self, return_id: str) -> None:
         with self._db.transaction(immediate=True) as conn:
-            conn.execute("DELETE FROM return_tenders WHERE return_id = ?", (return_id,))
-            conn.execute("DELETE FROM sale_returns WHERE return_id = ? AND status = 'pending_refund'", (return_id,))
+            self._delete(conn, return_id)
+
+    @staticmethod
+    def _delete(conn: sqlite3.Connection, return_id: str) -> None:
+        conn.execute("DELETE FROM return_tenders WHERE return_id = ?", (return_id,))
+        conn.execute("DELETE FROM sale_returns WHERE return_id = ? AND status = 'pending_refund'", (return_id,))
 
     def _commit(self, return_id: str) -> None:
         """Number the credit note, restore stock, and queue IDC in one transaction."""
@@ -410,6 +526,8 @@ class ReturnService:
                     "subtotal_paise": row["subtotal_paise"],
                     "cgst_paise": row["cgst_paise"],
                     "sgst_paise": row["sgst_paise"],
+                    "igst_paise": row["igst_paise"],
+                    "round_off_paise": row["round_off_paise"],
                     "total_paise": row["total_paise"],
                     "tenders": [{"type": t["tender_type"], "amount_paise": t["amount_paise"]} for t in tenders],
                     "items": items,
@@ -449,15 +567,18 @@ class ReturnService:
             "-" * w,
             amount("Subtotal (Excl. Tax):", row["subtotal_paise"]),
         ]
-        if profile.tax_system == "single":
+        if row["igst_paise"]:
+            lines.append(amount("IGST:", row["igst_paise"]))
+        elif profile.tax_system == "single":
             lines.append(amount(f"{profile.tax_name}:", row["cgst_paise"] + row["sgst_paise"]))
         else:
             lines.append(amount("CGST:", row["cgst_paise"]))
             lines.append(amount("SGST:", row["sgst_paise"]))
+        if row["round_off_paise"]:
+            lines.append(amount("Round Off:", row["round_off_paise"]))
         lines.append(amount("TOTAL REFUND:", row["total_paise"]))
         for tender in tenders:
-            label = f"{TENDER_NAMES[tender['tender_type']]} {tender['approval_code']}".strip()
-            lines.append(amount(f"{label}:", tender["amount_paise"]))
+            lines += tender_lines(tender["tender_type"], tender["approval_code"], tender["amount_paise"], amount)
         lines.append("=" * w)
         return "\n".join(lines)
 
@@ -470,7 +591,7 @@ class ReturnService:
             ).fetchone()[0]
         return CreditNote(
             return_id=return_id,
-            credit_note_no=row["credit_note_no"],
+            credit_note_no=row["credit_note_no"] or "",
             kind=row["kind"],
             total_paise=row["total_paise"],
             cash_refund_paise=cash,

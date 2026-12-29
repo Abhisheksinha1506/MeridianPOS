@@ -21,12 +21,12 @@ export default function Navbar() {
             <Terminal className="h-4 w-4" />
           </span>
           <span className="text-base font-bold tracking-tight">MeridianPOS</span>
-          <span className="hidden rounded-full border border-slate-800 bg-surface-850 px-2 py-0.5 font-mono text-[11px] text-slate-400 sm:inline-block">
+          <span className="hidden rounded-full border border-slate-800 bg-surface-850 px-2 py-0.5 font-mono text-[11px] text-slate-400 sm:inline-block md:hidden lg:inline-block">
             v0.1.0
           </span>
         </a>
 
-        <nav aria-label="Primary" className="hidden items-center gap-7 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-5 md:flex lg:gap-7">
           {NAV_LINKS.map((link) => (
             <a
               key={link.href}
@@ -38,22 +38,25 @@ export default function Navbar() {
           ))}
         </nav>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <a
             href={REPO_URL}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-surface-850 px-3.5 py-2 text-sm font-medium text-slate-100 transition hover:border-emerald-500/50 hover:bg-surface-800"
+            aria-label="View on GitHub"
+            className="inline-flex items-center gap-2 min-h-11 rounded-lg border border-slate-700/80 bg-surface-850 px-3.5 py-2 text-sm font-medium text-slate-100 transition hover:border-emerald-500/50 hover:bg-surface-800"
           >
             <Github className="h-4 w-4 text-emerald-400" />
-            <span>View on GitHub</span>
+            <span className="hidden min-[360px]:inline sm:hidden">GitHub</span>
+            <span className="hidden sm:inline">View on GitHub</span>
           </a>
 
           <button
             type="button"
             onClick={() => setOpen((v) => !v)}
             aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
-            className="inline-flex items-center justify-center rounded-lg border border-slate-800 p-2 text-slate-300 hover:bg-surface-850 md:hidden"
+            aria-expanded={open}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-slate-800 text-slate-300 hover:bg-surface-850 md:hidden"
           >
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -68,7 +71,7 @@ export default function Navbar() {
                 key={link.href}
                 href={link.href}
                 onClick={() => setOpen(false)}
-                className="rounded-md px-3 py-2 text-sm font-medium text-slate-300 hover:bg-surface-850 hover:text-white"
+                className="rounded-md px-3 py-3 text-sm font-medium text-slate-300 hover:bg-surface-850 hover:text-white"
               >
                 {link.label}
               </a>

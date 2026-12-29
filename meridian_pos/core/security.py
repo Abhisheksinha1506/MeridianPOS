@@ -126,8 +126,19 @@ def load_secret(env_name: str, path: Path, create: bool = False) -> bytes:
             _create_secret(path)
         if not path.is_file():
             raise SecurityError(f"Secret not found: set {env_name} or create {path}.")
-        _require_private(path)
-        source, secret = str(path), path.read_bytes().strip()
+        return read_secret_file(path)
+    return _checked_secret(secret, source)
+
+
+def read_secret_file(path: Path) -> bytes:
+    """Read a secret from a private file. Raises SecurityError if it is missing, too short, or readable by others."""
+    if not path.is_file():
+        raise SecurityError(f"Secret file not found: {path}.")
+    _require_private(path)
+    return _checked_secret(path.read_bytes().strip(), str(path))
+
+
+def _checked_secret(secret: bytes, source: str) -> bytes:
     if len(secret) < MIN_SECRET_LENGTH:
         raise SecurityError(f"Secret in {source} is shorter than {MIN_SECRET_LENGTH} characters.")
     return secret
@@ -249,7 +260,7 @@ class DBAuthManager:
                 raise ValueError(f"Unknown user: {username}")
 
     def reset_password(self, username: str, password: str) -> None:
-        """Set a new salted PBKDF2-HMAC-SHA256 password for an existing user."""
+        """Set a new salted PBKDF2-HMAC-SHA256 password for an existing user and end the user's sessions."""
         if not password:
             raise ValueError("Password must be non-empty.")
         salt = os.urandom(16)
@@ -266,6 +277,11 @@ class DBAuthManager:
         with self._db.transaction() as conn:
             row = conn.execute("SELECT 1 FROM users WHERE username <> ? LIMIT 1", (other_than,)).fetchone()
         return row is not None
+
+    def has_admin(self) -> bool:
+        """Return whether an admin exists, active or not."""
+        with self._db.transaction() as conn:
+            return conn.execute("SELECT 1 FROM users WHERE role = ? LIMIT 1", (Role.ADMIN.value,)).fetchone() is not None
 
     def user_exists(self, username: str) -> bool:
         """Return whether the username is taken, by an active or a disabled user."""
@@ -308,23 +324,29 @@ class DBAuthManager:
         if role is Role.DISPLAY:
             ttl_minutes = DISPLAY_SESSION_MINUTES
         expires_at = (datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)).isoformat()
-        payload = f"{username}|{role.value}|{expires_at}".encode("utf-8")
-        sig = hmac.new(self._secret_key, payload, hashlib.sha256).hexdigest()
+        sig = self._sign(username, role, expires_at, bytes(row["password_hash"]))
         return SessionToken(username=username, role=role, expires_at=expires_at, signature=sig)
+
+    def _sign(self, username: str, role: Role, expires_at: str, password_hash: bytes) -> str:
+        """Sign a session. The stored password hash is part of it, so a password reset ends every session."""
+        payload = f"{username}|{role.value}|{expires_at}|{password_hash.hex()}".encode("utf-8")
+        return hmac.new(self._secret_key, payload, hashlib.sha256).hexdigest()
 
     def verify_token(self, token: SessionToken, required_roles: Iterable[Role] | None = None) -> bool:
         """Validate signature, expiration, current user state, and optional role membership.
 
         Reads the database, so it must not be called inside an open transaction.
         """
-        payload = f"{token.username}|{token.role.value}|{token.expires_at}".encode("utf-8")
-        expected_sig = hmac.new(self._secret_key, payload, hashlib.sha256).hexdigest()
+        with self._db.transaction() as conn:
+            row = conn.execute(
+                "SELECT role, active, password_hash FROM users WHERE username = ?", (token.username,)
+            ).fetchone()
+        password_hash = bytes(row["password_hash"]) if row else b""
+        expected_sig = self._sign(token.username, token.role, token.expires_at, password_hash)
         if not hmac.compare_digest(token.signature, expected_sig):
             raise SecurityError("Invalid session token signature.")
         if datetime.fromisoformat(token.expires_at) < datetime.now(timezone.utc):
             raise SecurityError("Session token expired.")
-        with self._db.transaction() as conn:
-            row = conn.execute("SELECT role, active FROM users WHERE username = ?", (token.username,)).fetchone()
         if not row or not row["active"] or row["role"] != token.role.value:
             raise SecurityError("Session is no longer valid. Log in again.")
         if required_roles is not None and token.role not in set(required_roles):

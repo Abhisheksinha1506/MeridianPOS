@@ -22,11 +22,13 @@ from ..core.security import (
     decode_token,
     encode_token,
 )
+from ..peripherals.payment_driver import SimulatedPaymentTerminal
 from ..provisioning.touch import TARGETS, calibration_command, calibration_matrix
 from .cart import Cart, Discount
-from .payments import Tender
+from .payments import Tender, clean_reference
 from .reports import x_report
 from .register import Shift
+from .services import upi_payment_rows
 from .waystation_state import WayStationState
 
 # The display role may read kitchen screens and bump orders, nothing else.
@@ -139,6 +141,10 @@ class WebApi:
             ("GET", "/api/sales"): (OPERATORS, self._find_sale),
             ("POST", "/api/sales"): (OPERATORS, self._locked(self._sell)),
             ("POST", "/api/returns"): (OPERATORS, self._locked(self._return)),
+            ("GET", "/api/returns/pending"): (OPERATORS, self._pending_returns),
+            ("POST", "/api/returns/confirm"): (OPERATORS, self._locked(self._confirm_refunds)),
+            ("POST", "/api/returns/cancel"): (OPERATORS, self._locked(self._cancel_return)),
+            ("POST", "/api/payments/upi-qr"): (OPERATORS, self._upi_qr),
             ("POST", "/api/voids"): (OPERATORS, self._locked(self._void)),
             ("POST", "/api/cash"): (OPERATORS, self._locked(self._move_cash)),
             ("POST", "/api/cash/open-drawer"): (OPERATORS, self._locked(self._open_drawer_manual)),
@@ -206,6 +212,8 @@ class WebApi:
             "terminal_id": self._services.config.terminal_id,
             "business_date": self._state.business_date,
             "localization": self._services.localization.current().to_dict(),
+            "payment_mode": "terminal" if self._services.payment_terminal.confirms_payments else "manual",
+            "payments_simulated": isinstance(self._services.payment_terminal, SimulatedPaymentTerminal),
         }
 
     def _list_users(self, request: Request) -> dict[str, Any]:
@@ -297,7 +305,7 @@ class WebApi:
         }
 
     def _cart(self, body: dict[str, Any]) -> Cart:
-        cart = Cart(tax_system=self._services.localization.current().profile.tax_system)
+        cart = Cart.for_store(self._services.localization.current())
         for line in _records(body, "lines"):
             product = self._services.catalog.get_product(_get(line, "sku", str))
             modifiers = [product.modifier(str(m)) for m in _get(line, "modifiers", list, None) or []]
@@ -316,7 +324,8 @@ class WebApi:
             "lines": [{**line.as_record(), "total_paise": line.total_paise} for line in cart.priced_lines()],
             "discount_paise": cart.discount_paise,
             "subtotal_paise": cart.subtotal_paise,
-            "tax_paise": cart.cgst_paise + cart.sgst_paise,
+            "tax_paise": cart.tax_paise,
+            "round_off_paise": cart.round_off_paise,
             "total_paise": cart.total_paise,
         }
 
@@ -326,7 +335,7 @@ class WebApi:
         if expected is not None and expected != cart.total_paise:
             raise RuntimeError("Prices have changed. Check the new total.")
         tenders = [
-            Tender(_get(t, "type", str), _get(t, "amount_paise", int)) for t in _records(request.body, "tenders")
+            Tender(_get(t, "type", str), _get(t, "amount_paise", int), _get(t, "reference", str, "")) for t in _records(request.body, "tenders")
         ]
         receipt = self._services.sales.complete_sale(
             request.token,
@@ -354,6 +363,32 @@ class WebApi:
         )
         return asdict(note)
 
+    def _pending_returns(self, request: Request) -> dict[str, Any]:
+        returns = self._services.returns.pending_returns()
+        return {"returns": [{**item, "refunds_due": [asdict(due) for due in item["refunds_due"]]} for item in returns]}
+
+    def _confirm_refunds(self, request: Request) -> dict[str, Any]:
+        references = _get(request.body, "references", dict)
+        note = self._services.returns.confirm_refunds(
+            request.token,
+            _get(request.body, "return_id", str),
+            {refund_id: _get(references, refund_id, str) for refund_id in references},
+        )
+        return asdict(note)
+
+    def _cancel_return(self, request: Request) -> dict[str, Any]:
+        self._services.returns.cancel_return(
+            request.token, _get(request.body, "return_id", str), approval=self._approval(request)
+        )
+        return {"status": "cancelled"}
+
+    def _upi_qr(self, request: Request) -> dict[str, Any]:
+        store = self._services.localization.current()
+        rows = upi_payment_rows(
+            store, _get(request.body, "amount_paise", int), clean_reference(_get(request.body, "idempotency_key", str))
+        )
+        return {"rows": rows, "upi_id": store.upi_id}
+
     def _void(self, request: Request) -> dict[str, Any]:
         note = self._services.returns.void_sale(
             request.token,
@@ -373,6 +408,7 @@ class WebApi:
             _get(request.body, "amount_paise", int),
             _get(request.body, "reason", str),
             _get(request.body, "idempotency_key", str),
+            approval=self._approval(request),
         )
         return {"status": "recorded"}
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
@@ -12,6 +13,8 @@ from typing import Any
 from .database import DatabaseManager
 
 APP_STATE_KEY = "store_localization"
+GST_INTERSTATE = "igst"
+ROUND_TO_RUPEE = "rupee"
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,7 @@ class CountryField:
     placeholder: str = ""
     pattern: str = ""
     max_length: int = 120
+    choices: tuple[tuple[str, str], ...] = ()  # (value, label); the empty value is the default.
 
 
 @dataclass(frozen=True)
@@ -87,6 +91,17 @@ COUNTRY_PROFILES: dict[str, CountryProfile] = {
                 max_length=15,
             ),
             CountryField("address", "Store Address & PIN Code", required=False, placeholder="12 MG Road, Bengaluru 560001"),
+            CountryField(
+                "upi_id",
+                "UPI ID for payment QR codes",
+                placeholder="yourshop@bank",
+                pattern=r"^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9]{1,63}$",
+                max_length=128,
+            ),
+            CountryField(
+                "gst_supply", "GST on sales", choices=(("", "CGST + SGST (within the state)"), (GST_INTERSTATE, "IGST (between states)"))
+            ),
+            CountryField("round_off", "Round totals", choices=(("", "Off"), (ROUND_TO_RUPEE, "To the nearest ₹1"))),
         ),
     ),
     "US": CountryProfile(
@@ -213,6 +228,9 @@ def validate_country_fields(profile: CountryProfile, raw_values: dict[str, Any])
             raise ValueError(f"{spec.label} must be at most {spec.max_length} characters.")
         if spec.required and not value:
             raise ValueError(f"{spec.label} is required for {profile.name}.")
+        if value and spec.choices and value not in dict(spec.choices):
+            options = ", ".join(option for option, _ in spec.choices if option)
+            raise ValueError(f"{spec.label} must be empty or one of: {options}.")
         if value and spec.pattern and not re.fullmatch(spec.pattern, value):
             raise ValueError(f"{spec.label} format is invalid (example: {spec.placeholder}).")
         if value:
@@ -247,6 +265,23 @@ class StoreLocalization:
     def country_code(self) -> str:
         return self.profile.code
 
+    @property
+    def tax_system(self) -> str:
+        """Tax rules for new sales: "split_gst", "igst", or "single"."""
+        if self.fields.get("gst_supply") == GST_INTERSTATE:
+            return "igst"
+        return self.profile.tax_system
+
+    @property
+    def upi_id(self) -> str:
+        """UPI ID that receives QR payments, or an empty text."""
+        return self.fields.get("upi_id", "")
+
+    @property
+    def round_off(self) -> bool:
+        """Whether sale totals are rounded to a whole currency unit."""
+        return self.fields.get("round_off") == ROUND_TO_RUPEE
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "country": self.profile.code,
@@ -267,6 +302,9 @@ class LocalizationService:
         """Return the active StoreLocalization from SQLite app_state, falling back to config defaults."""
         with self._db.transaction() as conn:
             row = conn.execute("SELECT value FROM app_state WHERE key = ?", (APP_STATE_KEY,)).fetchone()
+        return self._resolve(row)
+
+    def _resolve(self, row: sqlite3.Row | None) -> StoreLocalization:
         if row:
             data = json.loads(row["value"])
             profile = get_country_profile(data.get("country", self._default_country))
@@ -282,21 +320,23 @@ class LocalizationService:
         payload = json.dumps({"country": profile.code, "fields": cleaned})
         with self._db.transaction(immediate=True) as conn:
             row = conn.execute("SELECT value FROM app_state WHERE key = ?", (APP_STATE_KEY,)).fetchone()
-            current_country = (
-                get_country_profile(json.loads(row["value"]).get("country", self._default_country)).code
-                if row
-                else self._default_country
-            )
-            if profile.code != current_country:
+            current = self._resolve(row)
+            new = StoreLocalization(profile=profile, fields=cleaned)
+            changed = ""
+            if profile.code != current.country_code:
+                changed = "country"
+            elif (new.tax_system, new.round_off) != (current.tax_system, current.round_off):
+                changed = "tax or rounding"
+            if changed:  # One Z-report must not mix two sets of rules.
                 if conn.execute("SELECT 1 FROM shifts WHERE status = 'open' LIMIT 1").fetchone():
-                    raise RuntimeError("Cannot change country while a shift is open. Close the shift first.")
+                    raise RuntimeError(f"Cannot change {changed} while a shift is open. Close the shift first.")
                 unclosed = conn.execute(
                     "SELECT business_date FROM sales WHERE status = 'committed' "
                     "EXCEPT SELECT business_date FROM fiscal_z_reports LIMIT 1"
                 ).fetchone()
                 if unclosed:
                     raise RuntimeError(
-                        f"Cannot change country before End-of-Day Z-report for {unclosed['business_date']}."
+                        f"Cannot change {changed} before End-of-Day Z-report for {unclosed['business_date']}."
                     )
             conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (APP_STATE_KEY, payload))
-        return StoreLocalization(profile=profile, fields=cleaned)
+        return new

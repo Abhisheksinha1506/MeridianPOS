@@ -17,11 +17,12 @@ Built to keep checkout lines moving even when the internet drops, MeridianPOS co
 - **Zero Downtime When Internet Drops:** Every sale, shift, inventory deduction, kitchen ticket, and receipt is committed locally first in crash-safe SQLite (WAL mode). Back-office telemetry queues automatically and syncs when connectivity returns.
 - **Fast Counter & Keyboard-Only Billing:** Instant local SKU/name search (`F2`), global USB barcode scanner auto-capture, Hold/Recall parked bills (`F8`), split tenders (`Cash + UPI + Card`), and one-key checkout (`F9`) keep peak-hour queues moving.
 - **India GST & Multi-Country Tax Ready (`IN`, `US`, `GB`, `EU`):**
-  - Switch store country in **Manager → Store & Country Setup** or via `meridian-pos store-setup` to adapt currency (`INR`, `USD`, `GBP`, `EUR`), tax rules (`CGST + SGST`, `IGST`, `Sales Tax`, `VAT`), HSN codes, tax-inclusive or tax-exclusive pricing, automatic ₹1 round-off, financial year numbering, and receipt headers.
-  - Country switches are automatically blocked while a shift is open or an End-of-Day Z-report is pending, preventing mixed-currency financial reports.
+  - Switch store country in **Manager → Store & Country Setup** or via `meridian-pos store-setup` to adapt currency (`INR`, `USD`, `GBP`, `EUR`), tax rules (`CGST + SGST`, `IGST`, `Sales Tax`, `VAT`), HSN codes, tax-inclusive or tax-exclusive pricing, optional rounding to ₹1, financial year numbering, and receipt headers.
+  - IGST and rounding are store settings and are off by default. Counter sales normally use CGST + SGST; ask your accountant before you turn IGST on.
+  - Changes to the country, tax type, or rounding are blocked while a shift is open or an End-of-Day Z-report is pending, so that one report never mixes two sets of rules.
 - **Built-In Kitchen & Order Ready Screens (`KVS` / `ORB`):** Route paid orders straight to kitchen prep screens and customer pickup boards (`queued → preparing → ready → served`) on any browser or Android tablet (`?kiosk=1&beep=1&screen=kitchen`).
-- **Anti-Theft & Cash Accountability:** Blind shift closes with cash variance tracking, supervisor approval gates for voids, returns, discounts, and manual cash-drawer opens, plus tamper-evident audit logs and immutable XML/JSON Z-reports.
-- **Hardware-Ready Counter Integration:** Supports raw ESC/POS 58mm/80mm thermal printers and RJ11 cash drawers over LAN (TCP `9100`), USB, or Bluetooth SPP (`printer_mode` in `store.ini`), dynamic UPI QR URIs, and a clean HAL for acquirer card/EFT-POS SDKs.
+- **Anti-Theft & Cash Accountability:** Blind shift closes with cash variance tracking, supervisor approval for voids, returns, discounts, manual cash-drawer opens, and cash taken out of the drawer, plus immutable XML/JSON Z-reports. The audit log is hash-chained: `audit-verify` finds edited entries and entries deleted from the middle. It cannot detect a cut-off end or a complete rewrite of the log.
+- **Hardware-Ready Counter Integration:** Supports raw ESC/POS 58mm/80mm thermal printers and RJ11 cash drawers over LAN (TCP `9100`), USB, or Bluetooth SPP (`printer_mode` in `store.ini`), UPI QR codes with the exact amount, and an interface for a card terminal SDK (none is included).
 - **Runs Anywhere (`Linux`, `Windows`, `Android`):** Zero external runtime dependencies on Linux/Android (Python 3.11+ stdlib + SQLite; `tzdata` on Windows), with idempotent installers for `systemd`, Windows Scheduled Tasks, Android Termux, and PWA kiosk mode.
 
 ---
@@ -52,14 +53,15 @@ flowchart TB
 sequenceDiagram
     actor Cashier
     participant Register as SaleService
-    participant Terminal as PaymentTerminal
+    participant Terminal as Staff or PaymentTerminal
     participant DB as SQLite (WAL)
     participant IDC as IDCSender
 
     Cashier->>Register: complete_sale(cart, tenders, idempotency_key)
     Register->>DB: Check idempotency_key (return stored receipt if committed)
     Register->>DB: Insert pending_payment sale & reserve tenders
-    Register->>Terminal: authorize(non-cash tenders)
+    Note over Cashier,Terminal: manual: the payment is taken first, and its reference is part of the tender
+    Register->>Terminal: authorize(non-cash tenders), only with a connected terminal
     Terminal-->>Register: approval_code
     Register->>DB: Atomic TX: assign FY invoice, commit sale, settle tenders,<br/>deduct stock, create kitchen order, enqueue idc_queue
     Register-->>Cashier: SaleReceipt + open drawer (cash only) / print
@@ -120,6 +122,21 @@ cash safe_drop 5000 evening drop
 close-shift 60000
 ```
 
+`cash safe_drop`, `pickup`, and `paid_out` ask for a supervisor. A card, UPI, or voucher payment asks for its reference.
+
+---
+
+## Card, UPI, and Voucher Payments
+
+MeridianPOS is not connected to a bank or payment provider. **It cannot check that money arrived; your staff do.** `[peripherals] payment_mode` in `store.ini` (or `MERIDIAN_PAYMENT_MODE`) selects how these payments work:
+
+- `manual` (default)
+  - **UPI:** set the store's UPI ID in **Store & Country Setup**. The till shows a QR code with that ID and the exact amount. The cashier checks the bank app or sound box, then types the UPI reference. Each UPI reference works only once per till database; separate tills do not see each other's references.
+  - **Card and meal voucher:** the cashier charges the amount on your own card machine, then types the approval code. Card numbers are refused.
+  - **Refunds:** the till lists each refund with its original reference. Staff refund the money outside MeridianPOS and type the refund reference; only then is the credit note issued. Unfinished refunds are under **Return or void**, or `finish-returns` in the console.
+  - **A crash or a failed save after the customer paid:** the payment is kept. Press **Pay** again to finish the sale, or refund the customer and close the entry with `payment-review`.
+- `simulated`: for demos and tests. No money moves, and the till shows a warning.
+
 ---
 
 ## CLI Reference
@@ -132,14 +149,16 @@ close-shift 60000
 | `user-add`, `user-disable`, `user-enable`, `user-password-reset` | Manage RBAC users (`admin`, `supervisor`, `cashier`, `technician`, `display`) |
 | `menu-check`, `catalog-import` | Validate menu CSV and import catalog JSON |
 | `fiscal-sod`, `fiscal-eod` | Run Fiscal Start-of-Day / End-of-Day (XML or `--json` Z-report) |
-| `backup`, `restore`, `recover` | Online SQLite backup, verified restore, and crash recovery |
+| `backup`, `restore`, `recover` | Online SQLite backup (also removes sent IDC batches older than `log_history_days`), verified restore, and crash recovery |
 | `payment-review` | Inspect and resolve unreversed electronic payments |
+| `audit-verify` | Check the hash chain of the audit log |
 | `idc-flush` | Flush queued IDC telemetry batches |
+| `idc-receive` | Run the back-office receiver, which saves each batch to its database before it confirms it |
 | `manifest-keygen`, `store-share-sign`, `store-sync` | Generate Ed25519 manifest keys, sign a Back-Office share, and sync |
-| `update-sign`, `update-check`, `update-ledger` | Sign, verify/stage updates, and export the XML update ledger |
+| `update-sign`, `update-check`, `update-ledger` | Sign updates, verify and stage them (MeridianPOS does not install them), and export the XML update ledger |
 | `provision`, `provision-resume` | Apply a device profile (`--apply-os` for real OS changes) and resume after reboot |
 | `touch-calibrate` | Apply or reset `xinput`/udev touch calibration |
-| `sale-demo` | Run a synthetic end-to-end sale in a scratch database |
+| `sale-demo` | Run a synthetic end-to-end sale in a temporary database, never in the store's own (`--scratch-db FILE` keeps it) |
 
 ---
 
@@ -182,7 +201,8 @@ Installs to `C:\Program Files\MeridianPOS`, stores config and SQLite data under 
 
 ## Current Scope & Hardware Notice
 
-- Real ESC/POS 58mm/80mm thermal printers and RJ11 cash drawers are supported via `[peripherals] printer_mode = tcp | device_file` in `store.ini`; EFT-POS card/UPI acquirer SDKs sit behind [hal.py](meridian_pos/peripherals/hal.py) and currently use simulators until vendor SDK credentials/docs are wired.
+- Real ESC/POS 58mm/80mm thermal printers and RJ11 cash drawers are supported via `[peripherals] printer_mode = tcp | device_file` in `store.ini`; automatic card or UPI confirmation needs a provider SDK behind `PaymentTerminal` in [hal.py](meridian_pos/peripherals/hal.py), and none is included.
+- An upgrade changes the database, and an older version cannot open it afterwards. Run `backup` before you upgrade. Everyone must log in again once.
 - Sample tax rates in `config/catalog_sample.json` are placeholders; confirm actual tax rates, HSN codes, and legal invoice fields with an accountant before production use.
 
 ## Additional Makefile & Package Targets
