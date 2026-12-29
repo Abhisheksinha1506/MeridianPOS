@@ -197,6 +197,53 @@ pos.sales.complete_sale(token, pos.shifts.open_shift(token, "{DAY}", 0), cart, [
             db.close()
         self.assertEqual(rows, [("cash", 33460, "settled")])
 
+    def test_tax_inclusive_hsn_igst_and_round_off(self) -> None:
+        from meridian_pos.runtime import Cart
+        from meridian_pos.runtime.catalog import Product
+
+        self.pos.catalog.import_catalog(
+            {
+                "products": [
+                    {
+                        "sku": "INC-TEA",
+                        "name": "Masala Chai",
+                        "unit_price_paise": 10500,
+                        "gst_rate_bps": 500,
+                        "hsn_code": "21069099",
+                        "tax_inclusive": True,
+                    },
+                    {
+                        "sku": "EXC-CAKE",
+                        "name": "Plum Cake",
+                        "unit_price_paise": 10025,
+                        "gst_rate_bps": 500,
+                        "hsn_code": "19059010",
+                        "tax_inclusive": False,
+                    },
+                ]
+            }
+        )
+        tea = self.pos.catalog.get_product("INC-TEA")
+        self.assertEqual((tea.hsn_code, tea.tax_inclusive), ("21069099", True))
+
+        # Tax-inclusive split GST: 105.00 @ 5% -> subtotal 100.00, CGST 2.50, SGST 2.50, total 105.00
+        cart_inc = Cart()
+        cart_inc.add_item(tea, 1)
+        self.assertEqual((cart_inc.subtotal_paise, cart_inc.cgst_paise, cart_inc.sgst_paise, cart_inc.total_paise), (10000, 250, 250, 10500))
+
+        # IGST + round_off: 100.25 @ 5% = 5.01 IGST -> raw 105.26 -> round_off -26 -> 105.00
+        cart_igst = Cart(tax_system="igst", round_off=True)
+        cart_igst.add_item(self.pos.catalog.get_product("EXC-CAKE"), 1)
+        self.assertEqual((cart_igst.cgst_paise, cart_igst.sgst_paise, cart_igst.igst_paise), (0, 0, 501))
+        self.assertEqual(cart_igst.round_off_paise, -26)
+        self.assertEqual(cart_igst.total_paise, 10500)
+
+        receipt = self.sell(cart_igst, [Tender("cash", 10500)], key="igst-round-1")
+        self.assertIn("HSN: 19059010", receipt.receipt_text)
+        self.assertIn("IGST:", receipt.receipt_text)
+        self.assertIn("Round Off:", receipt.receipt_text)
+        self.assertNotIn("CGST:", receipt.receipt_text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -137,6 +137,7 @@ class WebApi:
             ("POST", "/api/returns"): (OPERATORS, self._locked(self._return)),
             ("POST", "/api/voids"): (OPERATORS, self._locked(self._void)),
             ("POST", "/api/cash"): (OPERATORS, self._locked(self._move_cash)),
+            ("POST", "/api/cash/open-drawer"): (OPERATORS, self._locked(self._open_drawer_manual)),
             ("GET", "/api/stock"): (OPERATORS, self._stock),
             ("POST", "/api/stock/adjust"): (APPROVERS, self._adjust_stock),
             ("GET", "/api/kitchen"): (ALL_ROLES, self._kitchen),
@@ -333,6 +334,15 @@ class WebApi:
             _get(request.body, "idempotency_key", str),
         )
         return {"status": "recorded"}
+
+    def _open_drawer_manual(self, request: Request) -> dict[str, Any]:
+        approver = self._services.cash.open_drawer_manual(
+            request.token,
+            self._services.drawer,
+            _get(request.body, "reason", str),
+            approval=self._approval(request),
+        )
+        return {"status": "opened", "approved_by": approver}
 
     def _stock(self, request: Request) -> dict[str, Any]:
         items = self._services.inventory.list_stock()

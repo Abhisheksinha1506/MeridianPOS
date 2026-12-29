@@ -67,34 +67,64 @@ class CartLine:
     modifiers: tuple[Modifier, ...] = ()
     components: tuple[Component, ...] = ()
     tax_system: str = "split_gst"
+    hsn_code: str = ""
+    tax_inclusive: bool = False
 
     @property
     def gross_paise(self) -> int:
         return self.unit_price_paise * self.quantity
 
     @property
-    def subtotal_paise(self) -> int:
+    def _net_paise(self) -> int:
         return self.gross_paise - self.discount_paise
 
     @property
+    def subtotal_paise(self) -> int:
+        if not self.tax_inclusive:
+            return self._net_paise
+        exact = Decimal(self._net_paise) * Decimal(BPS_SCALE) / Decimal(BPS_SCALE + self.gst_rate_bps)
+        return int(exact.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+    def _inclusive_tax(self) -> int:
+        return self._net_paise - self.subtotal_paise
+
+    @property
     def cgst_paise(self) -> int:
+        if self.tax_system == "igst":
+            return 0
+        if self.tax_inclusive:
+            total_tax = self._inclusive_tax()
+            return total_tax if self.tax_system == "single" else total_tax // 2
         if self.tax_system == "single":
             return apply_bps(self.subtotal_paise, self.gst_rate_bps)
         return apply_bps(self.subtotal_paise, self.gst_rate_bps // 2)
 
     @property
     def sgst_paise(self) -> int:
-        if self.tax_system == "single":
+        if self.tax_system in {"single", "igst"}:
             return 0
+        if self.tax_inclusive:
+            total_tax = self._inclusive_tax()
+            return total_tax - total_tax // 2
         return apply_bps(self.subtotal_paise, self.gst_rate_bps - self.gst_rate_bps // 2)
 
     @property
+    def igst_paise(self) -> int:
+        if self.tax_system != "igst":
+            return 0
+        if self.tax_inclusive:
+            return self._inclusive_tax()
+        return apply_bps(self.subtotal_paise, self.gst_rate_bps)
+
+    @property
     def tax_paise(self) -> int:
-        return self.cgst_paise + self.sgst_paise
+        return self.cgst_paise + self.sgst_paise + self.igst_paise
 
     @property
     def total_paise(self) -> int:
-        return self.subtotal_paise + self.cgst_paise + self.sgst_paise
+        if self.tax_inclusive:
+            return self._net_paise
+        return self.subtotal_paise + self.tax_paise
 
     def as_record(self) -> dict[str, Any]:
         """Return the stored form used in sales, IDC batches, reports, and returns."""
@@ -105,10 +135,13 @@ class CartLine:
             "qty": self.quantity,
             "unit_price_paise": self.unit_price_paise,
             "gst_rate_bps": self.gst_rate_bps,
+            "hsn_code": self.hsn_code,
+            "tax_inclusive": self.tax_inclusive,
             "discount_paise": self.discount_paise,
             "subtotal_paise": self.subtotal_paise,
             "cgst_paise": self.cgst_paise,
             "sgst_paise": self.sgst_paise,
+            "igst_paise": self.igst_paise,
             "modifiers": [{"id": m.modifier_id, "name": m.name} for m in self.modifiers],
             "components": [{"sku": c.sku, "quantity": c.quantity} for c in self.components],
         }
@@ -122,6 +155,7 @@ class Cart:
     _line_discounts: dict[str, Discount] = field(default_factory=dict)
     _order_discount: Discount | None = None
     tax_system: str = "split_gst"
+    round_off: bool = False
 
     def add_item(self, product: Product, quantity: int = 1, modifiers: Iterable[Modifier] = ()) -> str:
         """Add a product and return its line ID (the SKU, plus any modifier IDs)."""
@@ -142,6 +176,8 @@ class Cart:
             modifiers=chosen,
             components=product.components,
             tax_system=self.tax_system,
+            hsn_code=product.hsn_code,
+            tax_inclusive=product.tax_inclusive,
         )
         return line_id
 
@@ -191,9 +227,21 @@ class Cart:
         return sum(line.sgst_paise for line in self.priced_lines())
 
     @property
+    def igst_paise(self) -> int:
+        return sum(line.igst_paise for line in self.priced_lines())
+
+    @property
     def tax_paise(self) -> int:
-        return self.cgst_paise + self.sgst_paise
+        return self.cgst_paise + self.sgst_paise + self.igst_paise
+
+    @property
+    def round_off_paise(self) -> int:
+        if not self.round_off:
+            return 0
+        raw = sum(line.total_paise for line in self.priced_lines())
+        rounded = int((Decimal(raw) / Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)) * 100
+        return rounded - raw
 
     @property
     def total_paise(self) -> int:
-        return sum(line.total_paise for line in self.priced_lines())
+        return sum(line.total_paise for line in self.priced_lines()) + self.round_off_paise

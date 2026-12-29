@@ -267,6 +267,11 @@ ALTER TABLE provisioning_runs ADD COLUMN profile_json TEXT;
 ALTER TABLE provisioning_runs ADD COLUMN applied_os INTEGER NOT NULL DEFAULT 0;
 """
 
+TAX_INCLUSIVE_HSN_SQL = """
+ALTER TABLE products ADD COLUMN hsn_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN tax_inclusive INTEGER NOT NULL DEFAULT 0;
+"""
+
 # Each entry upgrades the database by one version. Never edit a released entry; append a new one.
 MIGRATIONS: tuple[str, ...] = (
     SCHEMA_SQL,
@@ -275,6 +280,7 @@ MIGRATIONS: tuple[str, ...] = (
     APP_STATE_SQL,
     KITCHEN_SQL,
     PROVISIONING_RESUME_SQL,
+    TAX_INCLUSIVE_HSN_SQL,
 )
 
 
