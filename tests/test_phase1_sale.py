@@ -209,6 +209,33 @@ sales.complete_cash_sale(token, shift, cart, tendered_paise=20000, idempotency_k
             finally:
                 db.close()
 
+    def test_secondary_till_partitions_invoice_and_credit_note_sequences(self) -> None:
+        from dataclasses import replace
+        from tests.support import CONFIG_PATH
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = DatabaseManager(Path(tmp) / "pos2.db")
+            try:
+                config = replace(load_store_config(CONFIG_PATH), device_number="02")
+                self.assertEqual(config.terminal_id, "IN00101-POS02")
+                pos = build_services(db, config, b"multi-till-secret-0123456789abcdef")
+                pos.catalog.seed_sample_qsr_catalog()
+                pos.auth.register_user("cash1", "synth-pass", Role.CASHIER)
+                pos.auth.register_user("boss1", "synth-pass", Role.SUPERVISOR)
+                cashier = pos.auth.authenticate("cash1", "synth-pass")
+                boss = pos.auth.authenticate("boss1", "synth-pass")
+                shift = pos.shifts.open_shift(cashier, "2026-12-27", 0)
+
+                cart = Cart()
+                cart.add_item(pos.catalog.get_product("QSR-BGR-01"), 1)
+                receipt = pos.sales.complete_cash_sale(cashier, shift, cart, 20000, "till2-sale-1")
+                self.assertEqual(receipt.invoice_no, "FY26-27/IN00101-POS02/000001")
+
+                note = pos.returns.void_sale(cashier, shift, receipt.invoice_no, "mistake", "till2-void-1", approval=boss)
+                self.assertEqual(note.credit_note_no, "CN26-27/IN00101-POS02/000001")
+            finally:
+                db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
