@@ -182,3 +182,9 @@ Installs to `C:\Program Files\MeridianPOS`, stores config and SQLite data under 
 
 - Real ESC/POS 58mm/80mm thermal printers and RJ11 cash drawers are supported via `[peripherals] printer_mode = tcp | device_file` in `store.ini`; EFT-POS card/UPI acquirer SDKs sit behind [hal.py](meridian_pos/peripherals/hal.py) and currently use simulators until vendor SDK credentials/docs are wired.
 - Sample tax rates in `config/catalog_sample.json` are placeholders; confirm actual tax rates, HSN codes, and legal invoice fields with an accountant before production use.
+
+## Additional Makefile & Package Targets
+
+- `make run-waystation` — Start WayStation on `127.0.0.1:8080`
+- `make clean` — Remove `__pycache__`, `.pytest_cache`, `build/`, and `dist/`
+- `pip install -e .` — Install `meridian-pos` CLI entry point (`meridian_pos.cli:main`) via `pyproject.toml`
