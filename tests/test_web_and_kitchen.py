@@ -358,15 +358,16 @@ class TestWorkflows(WebTestCase):
         return self.request("POST", "/api/workflows/execute", {"workflow": name, "params": params}, self.boss_token)
 
     def test_business_date_is_validated_and_survives_restart(self) -> None:
+        other_day = "2099-12-30"  # Never today, because the last step returns to the real date.
         self.pos.shifts.close_shift(self.cashier)
         for bad in (SCRIPT, "2026-02-30", 5):
             self.assertEqual(self.run_workflow("OpenBusinessDay", business_date=bad)[0], 400)
-        self.assertEqual(self.run_workflow("OpenBusinessDay", business_date="2026-12-30")[0], 200)
+        self.assertEqual(self.run_workflow("OpenBusinessDay", business_date=other_day)[0], 200)
         self.web.stop()
         self.start()
-        self.assertEqual(self.request("GET", "/health")[1]["business_date"], "2026-12-30")
+        self.assertEqual(self.request("GET", "/health")[1]["business_date"], other_day)
         self.assertEqual(self.run_workflow("ToggleAutoBusinessDay")[1]["auto_business_day"], True)
-        self.assertNotEqual(self.request("GET", "/health")[1]["business_date"], "2026-12-30")
+        self.assertNotEqual(self.request("GET", "/health")[1]["business_date"], other_day)
 
     def test_open_shift_sets_the_business_date(self) -> None:
         self.assertEqual(self.request("GET", "/health")[1]["business_date"], DAY)
