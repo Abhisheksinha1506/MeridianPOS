@@ -182,8 +182,10 @@ class FiscalManager(FiscalDevice):
             "GrossCents": sales.total_cents,
             "TaxCents": sales.tax_cents,
             "DiscountCents": totals.discount_cents,
+            "RoundOffCents": sales.round_off_cents,
             "ReturnCents": returns.total_cents,
             "ReturnTaxCents": returns.tax_cents,
+            "ReturnRoundOffCents": returns.round_off_cents,
             "NetCents": totals.net_cents,
             "NetTaxCents": totals.net_tax_cents,
             **{tag: sales.tenders.get(kind, 0) for tag, kind in named_tenders.items()},
@@ -220,5 +222,6 @@ class FiscalManager(FiscalDevice):
                 base_cents=str(b.base_cents),
                 cgst_cents=str(b.cgst_cents),
                 sgst_cents=str(b.sgst_cents),
-                tax_cents=str(b.cgst_cents + b.sgst_cents),
+                igst_cents=str(b.igst_cents),
+                tax_cents=str(b.tax_cents),
             )

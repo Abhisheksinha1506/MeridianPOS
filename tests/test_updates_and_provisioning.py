@@ -48,7 +48,7 @@ class TestSignedUpdates(SaleTestCase):
 
     def test_signed_update_is_staged_once(self) -> None:
         self.publish(1)
-        self.assertEqual(self.manager.check(self.source), {"TILL": UpdateStatus.INSTALLED})
+        self.assertEqual(self.manager.check(self.source), {"TILL": UpdateStatus.STAGED})
         staged = self.staging / "TILL" / "till.pkg"
         self.assertEqual(staged.read_bytes(), b"one")
         before = staged.stat().st_mtime_ns
@@ -107,7 +107,7 @@ class TestSignedUpdates(SaleTestCase):
             with self.subTest(target=target), mock.patch(f"meridian_pos.updates.manager.{target}", side_effect=fail_on_second):
                 self.assertEqual(self.manager.check(self.source), {"TILL": UpdateStatus.FAILED})
             self.assertEqual((self.staging / "TILL" / "till.pkg").read_bytes(), b"one")
-        self.assertEqual(self.manager.check(self.source), {"TILL": UpdateStatus.INSTALLED})
+        self.assertEqual(self.manager.check(self.source), {"TILL": UpdateStatus.STAGED})
 
     def test_crash_between_renames_is_repaired(self) -> None:
         self.publish(1)
@@ -125,7 +125,7 @@ class TestSignedUpdates(SaleTestCase):
         self.assertFalse((self.staging / "TILL").exists())
         self.assertIn("<deferred><package", self.manager.export_xml_ledger())
         self.pos.shifts.close_shift(self.cashier)
-        self.assertEqual(self.manager.check(self.source), {"TILL": UpdateStatus.INSTALLED})
+        self.assertEqual(self.manager.check(self.source), {"TILL": UpdateStatus.STAGED})
 
     def test_poller_jitter_and_survival(self) -> None:
         delays = [UpdatePoller(self.manager, self.source, 1200, 600).next_delay() for _ in range(200)]

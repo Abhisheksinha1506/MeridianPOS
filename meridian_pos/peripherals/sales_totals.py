@@ -15,6 +15,11 @@ class TaxBucket:
     base_cents: int
     cgst_cents: int
     sgst_cents: int
+    igst_cents: int = 0
+
+    @property
+    def tax_cents(self) -> int:
+        return self.cgst_cents + self.sgst_cents + self.igst_cents
 
 
 @dataclass(frozen=True)
@@ -26,6 +31,7 @@ class DocumentTotals:
     tax_cents: int
     tax_buckets: list[TaxBucket] = field(default_factory=list)
     tenders: dict[str, int] = field(default_factory=dict)
+    round_off_cents: int = 0
 
 
 @dataclass(frozen=True)
@@ -48,10 +54,11 @@ def _document_totals(rows: list[sqlite3.Row], tenders: list[sqlite3.Row], label:
     by_rate: dict[int, list[int]] = {}
     for row in rows:
         for item in json.loads(row["items_json"]):
-            totals = by_rate.setdefault(item["gst_rate_bps"], [0, 0, 0])
+            totals = by_rate.setdefault(item["gst_rate_bps"], [0, 0, 0, 0])
             totals[0] += item["subtotal_paise"]
             totals[1] += item["cgst_paise"]
             totals[2] += item["sgst_paise"]
+            totals[3] += item.get("igst_paise", 0)
     buckets = [TaxBucket(rate, *totals) for rate, totals in sorted(by_rate.items())]
 
     total = sum(row["total_paise"] for row in rows)
@@ -59,16 +66,19 @@ def _document_totals(rows: list[sqlite3.Row], tenders: list[sqlite3.Row], label:
         sum(row["subtotal_paise"] for row in rows),
         sum(row["cgst_paise"] for row in rows),
         sum(row["sgst_paise"] for row in rows),
+        sum(row["igst_paise"] for row in rows),
     )
     lines = (
         sum(b.base_cents for b in buckets),
         sum(b.cgst_cents for b in buckets),
         sum(b.sgst_cents for b in buckets),
+        sum(b.igst_cents for b in buckets),
     )
     by_tender = {row["tender_type"]: int(row["amount"]) for row in tenders}
-    if lines != header or sum(header) != total or sum(by_tender.values()) != total:
+    round_off = sum(row["round_off_paise"] for row in rows)
+    if lines != header or sum(header) + round_off != total or sum(by_tender.values()) != total:
         raise ValueError(f"Items or tenders do not match the {label} totals.")
-    return DocumentTotals(len(rows), total, header[1] + header[2], buckets, by_tender)
+    return DocumentTotals(len(rows), total, sum(header[1:]), buckets, by_tender, round_off)
 
 
 def collect_totals(conn: sqlite3.Connection, **scope: str) -> SalesTotals:

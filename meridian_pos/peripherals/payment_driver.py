@@ -10,7 +10,7 @@ from decimal import Decimal
 from enum import Enum
 from pathlib import Path
 from typing import Callable
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from .hal import AsyncPaymentStatus, AsyncPaymentUpdate, PaymentTerminal, PeripheralError, PeripheralErrorCode
 
@@ -27,7 +27,7 @@ def build_upi_qr_uri(vpa: str, merchant_name: str, amount_paise: int, txn_ref: s
     params = {"pa": vpa.strip(), "pn": merchant_name.strip() or "MeridianPOS", "tr": txn_ref.strip(), "am": amount_str, "cu": "INR"}
     if note.strip():
         params["tn"] = note.strip()
-    return f"upi://pay?{urlencode(params)}"
+    return f"upi://pay?{urlencode(params, safe='@', quote_via=quote)}"  # Payment apps show a "+" as a plus sign.
 
 
 class PaymentTransactionType(str, Enum):
@@ -58,6 +58,29 @@ class PaymentResponse:
     reference_id: str
     amount_cents: int
     slip_text: str
+
+
+class ManualPaymentTerminal(PaymentTerminal):
+    """Card, UPI, and voucher payments that staff take outside MeridianPOS and confirm with a reference.
+
+    Nothing here can charge, void, or refund, so every call fails. TenderProcessor and ReturnService
+    record the confirmed references instead.
+    """
+
+    confirms_payments = False
+
+    @staticmethod
+    def _refuse() -> PeripheralError:
+        return PeripheralError(PeripheralErrorCode.CONFIRM_BY_HAND, "Check this payment by hand and enter its reference.")
+
+    def authorize(self, amount_cents: int, reference_id: str, method: str = "card") -> str:
+        raise self._refuse()
+
+    def void(self, reference_id: str) -> None:
+        raise self._refuse()
+
+    def refund(self, amount_cents: int, reference_id: str, refund_id: str) -> str:
+        raise self._refuse()
 
 
 class SimulatedPaymentTerminal(PaymentTerminal):

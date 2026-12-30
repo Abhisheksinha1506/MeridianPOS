@@ -4,7 +4,7 @@ This roadmap defines the phased plan to evolve **MeridianPOS** from its current 
 
 > **Target Profile (Confirmed):**
 > - **Business Type:** Quick-Service Restaurant (QSR)
-> - **Country & Tax:** India GST, intra-state (`CGST` + `SGST`), tax-exclusive prices, configurable rates per item (sample rates marked as placeholders)
+> - **Country & Tax:** India GST, intra-state (`CGST` + `SGST`) by default, tax-exclusive or tax-inclusive prices, configurable rates per item (sample rates marked as placeholders)
 > - **Target Deployment:** Linux, 1 store, 1 till, CLI first (web UI in a later phase), all hardware simulated, synthetic data/credentials only
 > - **Network Security Policy:** All network services bind to `127.0.0.1` by default and **refuse other addresses without TLS**. All API routes need a login, and IDC also needs a key per terminal.
 > - **Invoice Numbering:** Unique, sequential per Indian Financial Year (`April 1 – March 31`, e.g., `FY26-27/000001`), persisted in SQLite to survive restarts.
@@ -19,24 +19,24 @@ This roadmap defines the phased plan to evolve **MeridianPOS** from its current 
 | **Users & Roles** | Users in SQLite with PBKDF2 hashes, signed tokens, and role checks in the CLI and on HTTP | Done |
 | **Shifts** | Open, counted close, one open shift per terminal, date lock after the Z-report | Done |
 | **Catalog & Pricing** | Products, modifiers, combos, line and order discounts; CSV menu check, JSON import or signed sync | Done. Not built: categories, price lists |
-| **Tax** | Tax-exclusive CGST + SGST in integer paise, rate per item | Done for intra-state GST. Not built: IGST, tax-inclusive prices |
+| **Tax** | CGST + SGST or IGST (store setting), tax-exclusive and tax-inclusive prices, optional rounding to ₹1, rate per item, integer paise | Done. Not built: IGST per customer |
 | **Cart** | Add, change, and remove items in the console and on the web | Done |
-| **Tenders** | Cash with change, simulated card, simulated UPI, meal voucher, split payment | Done, simulated |
-| **Receipts** | Tax invoice, credit note, reprint on a simulated printer | Done. GSTIN and HSN/SAC fields to be confirmed |
+| **Tenders** | Cash with change; UPI QR code, card, and meal voucher confirmed by staff with a reference; split payment; two-step refunds | Done. Not built: automatic confirmation by a payment provider |
+| **Receipts** | Tax invoice, credit note, reprint, ESC/POS 58 mm and 80 mm | Done. GSTIN and HSN/SAC fields to be confirmed |
 | **Voids & Returns** | Void and full or partial return with supervisor approval and credit notes | Done |
-| **Cash Management** | Float in, drops, pickups, paid in and out, blind count, variance | Done |
+| **Cash Management** | Float in, drops, pickups, paid in and out, supervisor approval for cash out, blind count, variance | Done |
 | **Inventory** | Stock ledger, sale deduction, return restock, low-stock warning | Done. Not built: valuation |
 | **Reporting** | X-report; Z-report in XML and JSON with returns, tenders, and GST buckets | Done. Not built: cashier performance |
 | **Offline Operation** | Local SQLite with WAL, idempotency keys, crash recovery | Done |
 | **Kitchen & Web** | Kitchen and ready screens, cashier and manager web console | Done |
-| **Sync** | Signed catalog and config pull; IDC push with TLS, HMAC, and backoff | Done |
+| **Sync** | Signed catalog and config pull; IDC push with TLS, HMAC, and backoff; `idc-receive` saves batches to disk | Done. Not built: service installer for the receiver |
 | **Updates** | Signed manifests, staging with rollback, jittered poller, reboot deferral | Done. Staging only |
 | **Provisioning** | POS, KVS, ORB, and CSO profiles; guarded OS changes; resume after reboot | Tested with a simulated command runner only |
 | **Touch and kiosk** | Touch-to-display mapping, 3-point calibration, kiosk page options, `display` login | Not yet tried on a real touch panel |
 | **Multi-device setup** | Production config example; CA, TLS certificate, and IDC key helper | Done; KVS and ORB do not report their status yet |
 | **Backup** | Verified online backup, retention, restore with a safety copy, recovery drill | Done |
 | **Deployment** | Installer, systemd units, Docker image with a test stage | Done; checked in Linux containers (arm64), not yet on a real machine |
-| **Hardware** | Interfaces and simulators | Blocked until vendor documentation is supplied |
+| **Hardware** | ESC/POS printers and cash drawers over TCP or a device file; interfaces for the rest | Not yet tried on a real printer. Card terminals and fiscal printers wait for vendor documentation |
 
 ---
 

@@ -50,10 +50,19 @@ class CashManager:
         self._audit = audit
 
     def record(
-        self, token: SessionToken, shift, movement_type: str, amount_paise: int, reason: str, idempotency_key: str
+        self,
+        token: SessionToken,
+        shift,
+        movement_type: str,
+        amount_paise: int,
+        reason: str,
+        idempotency_key: str,
+        approval: SessionToken | None = None,
     ) -> None:
         """Record one movement in an open shift. Repeating an idempotency_key has no effect.
 
+        Cash that leaves the drawer needs the token of a supervisor or admin in approval, unless the
+        operator has such a role.
         Raises ValueError if more cash would leave than the drawer should hold.
         """
         self._auth.verify_token(token, required_roles=OPERATORS)
@@ -63,6 +72,9 @@ class CashManager:
             raise ValueError("The amount must be at least 1 paisa.")
         if not reason.strip():
             raise ValueError("A reason is required.")
+        approved_by = None
+        if MOVEMENT_SIGNS[movement_type] < 0:
+            approved_by = self._auth.require_approver(token, approval, "Taking cash out")
         with self._db.transaction(immediate=True) as conn:
             if conn.execute("SELECT 1 FROM cash_movements WHERE idempotency_key = ?", (idempotency_key,)).fetchone():
                 return
@@ -74,7 +86,7 @@ class CashManager:
                 raise ValueError("The drawer does not hold that much cash.")
             conn.execute(
                 "INSERT INTO cash_movements (movement_id, idempotency_key, shift_id, movement_type, amount_paise, "
-                "reason, operator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "reason, operator, approved_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     str(uuid.uuid4()),
                     idempotency_key,
@@ -83,10 +95,15 @@ class CashManager:
                     amount_paise,
                     reason.strip(),
                     token.username,
+                    approved_by,
                     datetime.now(timezone.utc).isoformat(),
                 ),
             )
-        self._audit.record(token.username, "cash_movement", f"{movement_type} {amount_paise} shift={shift.shift_id}")
+        self._audit.record(
+            token.username,
+            "cash_movement",
+            f"{movement_type} {amount_paise} shift={shift.shift_id} approved_by={approved_by}",
+        )
 
     def open_drawer_manual(
         self, token: SessionToken, drawer: CashDrawer, reason: str, approval: SessionToken | None = None

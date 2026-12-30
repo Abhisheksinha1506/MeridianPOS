@@ -32,7 +32,7 @@ from .cart import Cart
 from .cash import expected_cash
 from .inventory import move_stock
 from .kitchen import create_kitchen_order
-from .payments import CASH, TENDER_NAMES, Tender, TenderProcessor, apply_tenders
+from .payments import CASH, PaymentHeld, Tender, TenderProcessor, apply_tenders, tender_lines
 
 RECEIPT_WIDTH = 42
 DEFAULT_RECEIPT_NAME = "MERIDIAN QSR"
@@ -100,6 +100,8 @@ class ShiftCloseReport:
     variance_paise: int | None = None
     shift_return_count: int = 0
     shift_return_paise: int = 0
+    shift_igst_paise: int = 0
+    shift_round_off_paise: int = 0
 
 
 @dataclass(frozen=True)
@@ -117,6 +119,8 @@ class SaleReceipt:
     receipt_text: str
     device_warning: str = ""
     low_stock: tuple[str, ...] = ()
+    igst_paise: int = 0
+    round_off_paise: int = 0
 
 
 class ShiftManager:
@@ -221,6 +225,8 @@ class ShiftManager:
                        COALESCE(SUM(subtotal_paise), 0) AS sub,
                        COALESCE(SUM(cgst_paise), 0) AS cgst,
                        COALESCE(SUM(sgst_paise), 0) AS sgst,
+                       COALESCE(SUM(igst_paise), 0) AS igst,
+                       COALESCE(SUM(round_off_paise), 0) AS round_off,
                        COALESCE(SUM(total_paise), 0) AS tot
                 FROM sales
                 WHERE shift_id = ? AND status = 'committed'
@@ -286,6 +292,8 @@ class ShiftManager:
             shift_subtotal_paise=int(shift_agg["sub"]),
             shift_cgst_paise=int(shift_agg["cgst"]),
             shift_sgst_paise=int(shift_agg["sgst"]),
+            shift_igst_paise=int(shift_agg["igst"]),
+            shift_round_off_paise=int(shift_agg["round_off"]),
             shift_total_paise=int(shift_agg["tot"]),
             expected_cash_paise=expected,
             counted_cash_paise=counted_cash_paise,
@@ -369,19 +377,36 @@ class SaleService:
                 "SELECT sale_id FROM sales WHERE status = 'pending_payment' AND terminal_id = ?",
                 (self._config.terminal_id,),
             ).fetchall()
-        removed = 0
+        removed = cancelled = 0
         for row in pending:
             try:
                 self._payments.release(row["sale_id"])
             except RuntimeError:  # Already in the audit log.
                 continue
             with self._db.transaction(immediate=True) as conn:
+                manual = [
+                    tender["status"]
+                    for tender in conn.execute(
+                        "SELECT status FROM sale_tenders WHERE sale_id = ? AND manual = 1", (row["sale_id"],)
+                    )
+                ]
+                if manual:
+                    # Refunded by hand. Keep the references, so that the same payment cannot pay another bill.
+                    # Another process may have saved the sale since it was listed, so check its state again.
+                    if all(status == "voided" for status in manual):
+                        cancelled += conn.execute(
+                            "UPDATE sales SET status = 'cancelled' WHERE sale_id = ? AND status = 'pending_payment'",
+                            (row["sale_id"],),
+                        ).rowcount
+                    continue
                 deleted = conn.execute(
                     "DELETE FROM sales WHERE sale_id = ? AND status = 'pending_payment'", (row["sale_id"],)
                 ).rowcount
                 if deleted:
                     conn.execute("DELETE FROM sale_tenders WHERE sale_id = ?", (row["sale_id"],))
                 removed += deleted
+        if cancelled:
+            self._audit.record("recovery", "sale_cancelled", f"Cancelled {cancelled} sale(s) after a refund", level="WARNING")
         if removed:
             self._audit.record("recovery", "cleanup_pending_sales", f"Removed {removed} uncommitted sale(s)", level="WARNING")
         return removed
@@ -415,7 +440,7 @@ class SaleService:
         approval: SessionToken | None = None,
         before_commit_hook: Callable[[], None] | None = None,
     ) -> SaleReceipt:
-        """Execute a crash-safe, idempotent sale with India intra-state GST and an FY invoice.
+        """Execute a crash-safe, idempotent sale with the cart's tax rules and an FY invoice.
 
         The committed sale, its invoice number, tenders, and IDC batch are saved in one transaction.
         If the sale fails, every electronic payment made for it is voided. A discounted cart needs
@@ -442,9 +467,12 @@ class SaleService:
             ).fetchone()
         if existing and existing["status"] == "committed":
             return self._row_to_receipt(existing)
+        if existing and existing["status"] == "cancelled":
+            raise RuntimeError("This sale was cancelled after a refund. Clear the order and start a new sale.")
+        applied = self._payments.with_references(applied, loc.upi_id)
         sale_id = existing["sale_id"] if existing else str(uuid.uuid4())
         if existing:
-            self._payments.release(sale_id)  # Never charge again while an earlier charge is open.
+            self._payments.release_for_retry(sale_id, applied)  # Never charge again while an earlier charge is open.
 
         # 2. Record the pending sale and its tenders before any payment, so a crash can be recovered.
         items = [line.as_record() for line in cart.priced_lines()]
@@ -459,8 +487,11 @@ class SaleService:
                 token, shift, cart, items, sale_id, idempotency_key, approved_by,
                 tendered_paise=cart.total_paise + change_paise, change_paise=change_paise,
             )
-        except Exception:
-            self._payments.release(sale_id)
+        except Exception as exc:
+            try:
+                self._payments.release(sale_id)
+            except PaymentHeld as held:
+                raise PaymentHeld(f"{exc} {held}") from exc
             raise
 
         self._audit.record(
@@ -544,7 +575,8 @@ class SaleService:
                 UPDATE sales
                 SET invoice_no = ?, financial_year = ?, status = 'committed',
                     shift_id = ?, business_date = ?, operator = ?,
-                    subtotal_paise = ?, cgst_paise = ?, sgst_paise = ?, total_paise = ?,
+                    subtotal_paise = ?, cgst_paise = ?, sgst_paise = ?, igst_paise = ?,
+                    round_off_paise = ?, round_off_applied = ?, total_paise = ?,
                     discount_paise = ?, discount_approved_by = ?, items_json = ?,
                     tendered_paise = ?, change_paise = ?, receipt_text = ?, committed_at = ?
                 WHERE sale_id = ? AND terminal_id = ? AND status = 'pending_payment'
@@ -558,6 +590,9 @@ class SaleService:
                     cart.subtotal_paise,
                     cart.cgst_paise,
                     cart.sgst_paise,
+                    cart.igst_paise,
+                    cart.round_off_paise,
+                    int(cart.round_off),
                     cart.total_paise,
                     cart.discount_paise,
                     approved_by,
@@ -591,6 +626,8 @@ class SaleService:
                     "subtotal_paise": cart.subtotal_paise,
                     "cgst_paise": cart.cgst_paise,
                     "sgst_paise": cart.sgst_paise,
+                    "igst_paise": cart.igst_paise,
+                    "round_off_paise": cart.round_off_paise,
                     "total_paise": cart.total_paise,
                     "tenders": [{"type": r["tender_type"], "amount_paise": r["amount_paise"]} for r in tender_rows],
                     "items": items,
@@ -674,8 +711,7 @@ class SaleService:
             if tender["tender_type"] == CASH:
                 lines.append(amount("Cash Tendered:", tender["amount_paise"] + change_paise))
             else:
-                label = f"{TENDER_NAMES[tender['tender_type']]} {tender['approval_code']}:"
-                lines.append(amount(label, tender["amount_paise"]))
+                lines += tender_lines(tender["tender_type"], tender["approval_code"], tender["amount_paise"], amount)
         lines.append(amount("Change Due:", change_paise))
         lines.append("=" * w)
         return "\n".join(lines)
@@ -690,6 +726,8 @@ class SaleService:
             subtotal_paise=int(row["subtotal_paise"]),  # type: ignore[index]
             cgst_paise=int(row["cgst_paise"]),  # type: ignore[index]
             sgst_paise=int(row["sgst_paise"]),  # type: ignore[index]
+            igst_paise=int(row["igst_paise"]),  # type: ignore[index]
+            round_off_paise=int(row["round_off_paise"]),  # type: ignore[index]
             total_paise=int(row["total_paise"]),  # type: ignore[index]
             tendered_paise=int(row["tendered_paise"]),  # type: ignore[index]
             change_paise=int(row["change_paise"]),  # type: ignore[index]

@@ -17,6 +17,7 @@ from ..core.security import AccessDenied, SecurityError
 from ..core.signing import CONNECTION_BACKLOG, LOOPBACK_HOSTS
 from ..peripherals.fiscal_manager import FiscalManager
 from ..peripherals.hal import PeripheralError
+from .payments import PaymentHeld
 from .services import RegisterServices
 from .waystation_state import WayStationState
 from .web_api import LoginThrottled, Request, WebApi
@@ -86,7 +87,8 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             code, payload = HTTPStatus.BAD_REQUEST, {"error": str(exc)}
         except (PeripheralError, RuntimeError) as exc:
-            code, payload = HTTPStatus.CONFLICT, {"error": str(exc)}
+            # payment_held: the customer has paid, so the browser must repeat exactly the same request.
+            code, payload = HTTPStatus.CONFLICT, {"error": str(exc), "payment_held": isinstance(exc, PaymentHeld)}
         except _UnknownRoute:
             code, payload = HTTPStatus.NOT_FOUND, {"error": "Not found"}
         except Exception:

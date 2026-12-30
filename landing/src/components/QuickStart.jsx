@@ -44,14 +44,14 @@ export default function QuickStart() {
   };
 
   return (
-    <section id="quickstart" className="scroll-mt-20 border-b border-slate-800/70 py-20">
+    <section id="quickstart" className="scroll-mt-20 border-b border-slate-800/70 py-14 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid items-start gap-10 lg:grid-cols-12">
-          <div className="lg:col-span-5">
+        <div className="grid grid-cols-1 items-start gap-8 lg:gap-10 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-5">
             <p className="font-mono text-xs font-semibold uppercase tracking-wider text-emerald-400">
               Quick Start
             </p>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight text-white">
+            <h2 className="mt-2 text-2xl font-bold min-[400px]:text-3xl tracking-tight text-white">
               Up and ringing in under two minutes
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-400 sm:text-base">
@@ -60,31 +60,32 @@ export default function QuickStart() {
             </p>
             <ul className="mt-6 space-y-2.5 text-sm text-slate-300">
               <li className="flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                <span>234-test unit suite via <code className="font-mono text-slate-200">make test</code></span>
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                <span>Full unit test suite via <code className="font-mono text-slate-200">make test</code></span>
               </li>
               <li className="flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
                 <span>Idempotent installers for systemd, Windows &amp; Termux</span>
               </li>
               <li className="flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
                 <span>Mandatory TLS on any non-loopback WayStation bind</span>
               </li>
             </ul>
           </div>
 
-          <div className="lg:col-span-7">
+          <div className="min-w-0 lg:col-span-7">
             <div className="overflow-hidden rounded-xl border border-slate-800 bg-surface-900 shadow-xl">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-surface-850 px-4 py-2.5">
-                <div className="flex items-center gap-1.5">
-                  <Terminal className="mr-1.5 h-4 w-4 text-emerald-400" />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-surface-850 px-3 py-2.5 sm:px-4">
+                <div className="flex w-full items-center gap-1.5 sm:w-auto">
+                  <Terminal className="mr-1.5 hidden h-4 w-4 text-emerald-400 sm:block" />
                   {Object.entries(SNIPPETS).map(([key, item]) => (
                     <button
                       key={key}
                       type="button"
                       onClick={() => setTab(key)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      aria-pressed={tab === key}
+                      className={`min-h-11 flex-1 rounded-md px-2.5 py-1 text-xs sm:min-h-8 sm:flex-none font-medium transition ${
                         tab === key ? 'bg-surface-800 text-white' : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -96,7 +97,7 @@ export default function QuickStart() {
                 <button
                   type="button"
                   onClick={copyCode}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-surface-900 px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border border-slate-700/80 bg-surface-900 px-2.5 py-1 sm:min-h-8 sm:w-auto text-xs font-medium text-slate-300 hover:text-white"
                 >
                   {copied ? (
                     <>
@@ -112,7 +113,7 @@ export default function QuickStart() {
                 </button>
               </div>
 
-              <pre className="overflow-x-auto p-5 font-mono text-xs leading-6 text-slate-200 sm:text-sm">
+              <pre className="overflow-x-auto p-4 sm:p-5 font-mono text-xs leading-6 text-slate-200 sm:text-sm">
                 <code>{active.code}</code>
               </pre>
             </div>

@@ -88,8 +88,8 @@ class TestZReport(UnifiedSalesTestCase):
         self.assertEqual(
             [b.attrib for b in detail.find("TaxBuckets")],
             [
-                {"rate_bps": "500", "base_cents": "36000", "cgst_cents": "900", "sgst_cents": "900", "tax_cents": "1800"},
-                {"rate_bps": "1800", "base_cents": "7000", "cgst_cents": "630", "sgst_cents": "630", "tax_cents": "1260"},
+                {"rate_bps": "500", "base_cents": "36000", "cgst_cents": "900", "sgst_cents": "900", "igst_cents": "0", "tax_cents": "1800"},
+                {"rate_bps": "1800", "base_cents": "7000", "cgst_cents": "630", "sgst_cents": "630", "igst_cents": "0", "tax_cents": "1260"},
             ],
         )
 
@@ -260,7 +260,7 @@ class TestCli(unittest.TestCase):
                 return code, out.getvalue()
 
             self.assertEqual(run("fiscal-eod", "--date", DAY_1)[0], 1)
-            self.assertEqual(run("sale-demo", "--date", DAY_1)[0], 0)
+            self.assertEqual(run("sale-demo", "--scratch-db", str(Path(tmp) / "pos.db"), "--date", DAY_1)[0], 0)
             code, z_report = run("fiscal-eod", "--date", DAY_1)
             self.assertEqual(code, 0)
             self.assertIn("<GrossCents>33460</GrossCents>", z_report)

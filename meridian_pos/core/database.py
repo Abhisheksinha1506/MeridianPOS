@@ -272,6 +272,29 @@ ALTER TABLE products ADD COLUMN hsn_code TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN tax_inclusive INTEGER NOT NULL DEFAULT 0;
 """
 
+TAX_AUDIT_PAYMENTS_SQL = """
+ALTER TABLE sales ADD COLUMN igst_paise INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sales ADD COLUMN round_off_paise INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sales ADD COLUMN round_off_applied INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sale_returns ADD COLUMN igst_paise INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sale_returns ADD COLUMN round_off_paise INTEGER NOT NULL DEFAULT 0;
+-- manual = 1: the cashier confirmed the payment or refund; no payment terminal knows it.
+ALTER TABLE sale_tenders ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE return_tenders ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cash_movements ADD COLUMN approved_by TEXT;
+-- Events from before this version have no hash; the chain starts with the first event that has one.
+ALTER TABLE audit_logs ADD COLUMN entry_hash TEXT;
+CREATE TABLE received_batches (
+    terminal_id TEXT NOT NULL,
+    batch_id TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    PRIMARY KEY (terminal_id, batch_id)
+);
+UPDATE update_ledger SET status = 'staged', reason = replace(reason, 'Installed ', 'Staged ')
+    WHERE status = 'installed';
+"""
+
 # Each entry upgrades the database by one version. Never edit a released entry; append a new one.
 MIGRATIONS: tuple[str, ...] = (
     SCHEMA_SQL,
@@ -281,6 +304,7 @@ MIGRATIONS: tuple[str, ...] = (
     KITCHEN_SQL,
     PROVISIONING_RESUME_SQL,
     TAX_INCLUSIVE_HSN_SQL,
+    TAX_AUDIT_PAYMENTS_SQL,
 )
 
 

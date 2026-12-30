@@ -46,7 +46,8 @@ class Store:
         text = (ROOT / "config" / "store_default.ini").read_text(encoding="utf-8")
         config.write_text(text.replace("= data/", f"= {folder}/"), encoding="utf-8")
         self.command = [sys.executable, "-m", "meridian_pos", "--config", str(config), "--db", str(self.db)]
-        self.environment = {**os.environ, "PYTHONPATH": str(ROOT)}
+        # The drill sells by card without a person who could confirm the payments.
+        self.environment = {**os.environ, "PYTHONPATH": str(ROOT), "MERIDIAN_PAYMENT_MODE": "simulated"}
         self.token = ""
 
     def run(self, *args: str) -> int:

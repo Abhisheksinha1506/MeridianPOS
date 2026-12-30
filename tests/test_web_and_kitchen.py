@@ -190,7 +190,8 @@ class TestRegisterApi(WebTestCase):
         self.assertEqual(self.request("POST", "/api/returns", {**refund, "idempotency_key": "r2"}, self.cash_token)[0], 400)
 
         movement = {"type": "paid_out", "amount_paise": 230, "reason": "milk", "idempotency_key": "m1"}
-        self.assertEqual(self.request("POST", "/api/cash", movement, self.cash_token)[0], 200)
+        self.assertEqual(self.request("POST", "/api/cash", movement, self.cash_token)[0], 403)
+        self.assertEqual(self.request("POST", "/api/cash", {**movement, "approver": approver}, self.cash_token)[0], 200)
         status, x = self.request("GET", "/api/reports/x", token=self.boss_token)
         self.assertEqual((status, x["net"]["total_paise"], x["expected_cash_paise"]), (200, 13230, 13000))
         self.assertNotIn("expected", json.dumps(self.request("GET", "/api/shift", token=self.cash_token)[1]))
@@ -315,7 +316,7 @@ class TestRegisterApi(WebTestCase):
 
         uri = build_upi_qr_uri("shop@upi", "Meridian QSR", 12650, "FY26-27/000001")
         self.assertTrue(uri.startswith("upi://pay?"))
-        self.assertIn("pa=shop%40upi", uri)
+        self.assertIn("pa=shop@upi", uri)
         self.assertIn("am=126.50", uri)
         self.assertIn("cu=INR", uri)
 
@@ -357,15 +358,16 @@ class TestWorkflows(WebTestCase):
         return self.request("POST", "/api/workflows/execute", {"workflow": name, "params": params}, self.boss_token)
 
     def test_business_date_is_validated_and_survives_restart(self) -> None:
+        other_day = "2099-12-30"  # Never today, because the last step returns to the real date.
         self.pos.shifts.close_shift(self.cashier)
         for bad in (SCRIPT, "2026-02-30", 5):
             self.assertEqual(self.run_workflow("OpenBusinessDay", business_date=bad)[0], 400)
-        self.assertEqual(self.run_workflow("OpenBusinessDay", business_date="2026-12-30")[0], 200)
+        self.assertEqual(self.run_workflow("OpenBusinessDay", business_date=other_day)[0], 200)
         self.web.stop()
         self.start()
-        self.assertEqual(self.request("GET", "/health")[1]["business_date"], "2026-12-30")
+        self.assertEqual(self.request("GET", "/health")[1]["business_date"], other_day)
         self.assertEqual(self.run_workflow("ToggleAutoBusinessDay")[1]["auto_business_day"], True)
-        self.assertNotEqual(self.request("GET", "/health")[1]["business_date"], "2026-12-30")
+        self.assertNotEqual(self.request("GET", "/health")[1]["business_date"], other_day)
 
     def test_open_shift_sets_the_business_date(self) -> None:
         self.assertEqual(self.request("GET", "/health")[1]["business_date"], DAY)

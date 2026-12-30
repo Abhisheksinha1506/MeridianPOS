@@ -20,7 +20,7 @@ class TestReports(SaleTestCase):
         second = self.sell(self.cart(("COLA", 1)), [Tender("upi", 8260)], "k2")
         self.pos.returns.return_items(self.boss, self.shift, first.invoice_no, {"BGR": 1}, "x", "r1")
         self.pos.returns.void_sale(self.boss, self.shift, second.invoice_no, "x", "v1")
-        self.pos.cash.record(self.cashier, self.shift, "safe_drop", 1000, "drop", "m1")
+        self.pos.cash.record(self.cashier, self.shift, "safe_drop", 1000, "drop", "m1", self.boss)
 
     def snapshot(self) -> list:
         return [self.rows(f"SELECT * FROM {t}") for t in ("shifts", "sales", "sale_returns", "fiscal_z_reports", "idc_queue")]
@@ -30,8 +30,8 @@ class TestReports(SaleTestCase):
         report = x_report(self.db, self.shift.shift_id)
         self.assertEqual(x_report(self.db, self.shift.shift_id), report)
         self.assertEqual(self.snapshot(), before)
-        self.assertEqual(report["sales"], {"count": 2, "total_paise": 41720, "tax_paise": 3720, "discount_paise": 0})
-        self.assertEqual(report["returns"], {"return_count": 1, "void_count": 1, "total_paise": 20860, "tax_paise": 1860})
+        self.assertEqual(report["sales"], {"count": 2, "total_paise": 41720, "tax_paise": 3720, "discount_paise": 0, "round_off_paise": 0})
+        self.assertEqual(report["returns"], {"return_count": 1, "void_count": 1, "total_paise": 20860, "tax_paise": 1860, "round_off_paise": 0})
         self.assertEqual(report["net"], {"total_paise": 20860, "tax_paise": 1860})
         self.assertEqual(report["cash_movements"], {"safe_drop": 1000})
         closed = self.pos.shifts.close_shift(self.cashier)

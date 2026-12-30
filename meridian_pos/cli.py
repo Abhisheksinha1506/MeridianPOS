@@ -10,18 +10,21 @@ import os
 import shlex
 import signal
 import sys
+import tempfile
 import threading
 from pathlib import Path
+from typing import Callable
 
 from .core.backup import BackupError, BackupManager
 from .core.config import StoreConfig, load_store_config
 from .core.database import DatabaseManager
-from .core.localization import COUNTRY_PROFILES, LocalizationService, get_country_profile
+from .core.localization import COUNTRY_PROFILES, LocalizationService, format_money, get_country_profile
 from .core.logging_audit import AuditLogger, configure_file_logging
-from .core.security import DBAuthManager, Role, SecurityError, SessionToken, load_secret
+from .core.security import DBAuthManager, Role, SecurityError, SessionToken, load_secret, read_secret_file
 from .core.signing import generate_manifest_keypair, server_tls_context
 from .peripherals.fiscal_manager import FiscalManager, z_report_as_dict
-from .peripherals.payment_driver import SimulatedPaymentTerminal
+from .peripherals.hal import PaymentTerminal
+from .peripherals.payment_driver import ManualPaymentTerminal, SimulatedPaymentTerminal
 from .provisioning.engine import ProvisioningEngine, ProvisioningResult
 from .provisioning.models import DeviceProfile
 from .provisioning.os_commands import OsCommands, require_administrators_folder, require_root_folder
@@ -35,7 +38,7 @@ from .runtime.payments import TenderProcessor
 from .runtime.register import format_inr
 from .runtime.services import RegisterServices, build_services
 from .runtime.waystation import WayStationServer
-from .transfer.client import IDCSender, build_idc_client
+from .transfer.client import IDCSender, IDCTargetServer, build_idc_client, prune_sent
 from .updates import UpdateManager, UpdatePoller, UpdateStatus, sign_updates
 
 TOKEN_SECRET_ENV = "MERIDIAN_HMAC_SECRET"
@@ -43,6 +46,7 @@ MANIFEST_KEY_ENV = "MERIDIAN_MANIFEST_KEY"
 MANIFEST_SIGNING_KEY_ENV = "MERIDIAN_MANIFEST_SIGNING_KEY"
 MIN_PASSWORD_LENGTH = 8
 DEMO_USER = "cashier1"
+DEFAULT_DB = "data/meridian_pos.db"
 SERVER_HOST = "127.0.0.1"
 SERVER_PORT = 8080
 SERVER_ARGS_NAME = "WAYSTATION_ARGS"
@@ -51,7 +55,7 @@ SERVER_ARGS_NAME = "WAYSTATION_ARGS"
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="meridian-pos", description="MeridianPOS Store Terminal Platform")
     parser.add_argument("--config", default="config/store_default.ini", help="Path to store INI config")
-    parser.add_argument("--db", default="data/meridian_pos.db", help="Path to SQLite database")
+    parser.add_argument("--db", help=f"Path to SQLite database, default {DEFAULT_DB}; sale-demo ignores it")
 
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -86,7 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--resolve", metavar="ID", help="Mark a payment as reversed after checking the terminal")
     review.add_argument("--admin", help="Admin who checked the payment; required with --resolve")
 
-    sub.add_parser("backup", help="Write a verified database backup and delete audit events past retention")
+    sub.add_parser("backup", help="Write a verified database backup and delete audit events and delivered batches past retention")
 
     restore = sub.add_parser("restore", help="Replace the database with a backup; stop all services first")
     restore.add_argument("--from", dest="source", required=True, help="Backup file to restore")
@@ -128,6 +132,17 @@ def build_parser() -> argparse.ArgumentParser:
     flush = sub.add_parser("idc-flush", help="Send queued batches to the configured IDC target")
     flush.add_argument("--retry-rejected", action="store_true", help="Also send batches the receiver rejected before")
 
+    receive = sub.add_parser("idc-receive", help="Receive the batches of the store's terminals and save them in the database")
+    receive.add_argument("--host", default=SERVER_HOST, help=f"Address to listen on, default {SERVER_HOST}; others need TLS and keys")
+    receive.add_argument("--port", type=int, help="Default is idc_target_port from the config")
+    receive.add_argument("--tls-cert", help="TLS certificate file (PEM)")
+    receive.add_argument("--tls-key", help="TLS private key file (PEM)")
+    receive.add_argument(
+        "--key", action="append", default=[], metavar="TERMINAL=FILE", help="IDC key of a terminal, such as IN00101-POS01=idc.key"
+    )
+
+    sub.add_parser("audit-verify", help="Check that no audit event was changed or removed from the middle")
+
     sync = sub.add_parser("store-sync", help="Apply the signed catalog and config from the Back Office share")
     sync.add_argument("--share", required=True, help="Mounted Back Office share")
     sync.add_argument("--runtime-dir", help="Folder for the received config files; default is next to the database")
@@ -145,6 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     demo = sub.add_parser("sale-demo", help="Run a synthetic QSR cash sale from login to shift close")
     demo.add_argument("--date", default="2026-12-27", help="Business date (YYYY-MM-DD)")
+    demo.add_argument("--scratch-db", help="Keep the demo in this database, never a store's own; default is a temporary one")
 
     setup = sub.add_parser("store-setup", help="Select country and configure country-specific store fields")
     setup.add_argument("--country", help=f"Country code ({', '.join(sorted(COUNTRY_PROFILES))})")
@@ -202,6 +218,16 @@ def _read_server_args(path: Path) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "sale-demo":  # It must never touch the store's books, and the installed launcher always gives --db.
+        with tempfile.TemporaryDirectory(prefix="meridian-demo-") as folder:
+            args.db = args.scratch_db or str(Path(folder) / "demo.db")
+            return _run(args)
+    args.db = args.db or DEFAULT_DB
+    return _run(args)
+
+
+def _run(args: argparse.Namespace) -> int:
+    """Run one parsed command and print an expected failure as a single line."""
     try:
         if args.command == "menu-check":  # Needs no store, login or database.
             return _menu_check(args)
@@ -272,6 +298,7 @@ def _backup(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, 
     path = BackupManager(db, audit, Path(config.backup_dir), config.backup_keep).create()
     print(f"Backup written to {path}")
     print(f"Audit events removed: {audit.prune(config.log_history_days)}")
+    print(f"Delivered sync batches removed: {prune_sent(db, config.log_history_days)}")
     return 0
 
 
@@ -297,15 +324,16 @@ def _start_services(
     problems = db.integrity_errors()
     if problems:
         raise RuntimeError(f"Database integrity check failed: {problems[0]}. Restore a backup.")
-    services = build_services(db, config, _token_secret(args), _payment_terminal(args))
+    services = build_services(db, config, _token_secret(args), _payment_terminal(args, config))
     removed = services.sales.recover_incomplete_sales()
     finished, _ = services.returns.finish_pending_returns()
     if finished:
         print(f"Finished {finished} interrupted return(s).")
     if removed:
         print(f"Removed {removed} unfinished sale(s) from an earlier crash.")
+    money = _money_format(config, db)
     for row in TenderProcessor(db, services.payment_terminal, audit).unresolved():
-        print(f"Warning: {row['tender_type']} reversal of {format_inr(row['amount_paise'])} is open. Run payment-review.")
+        print(f"Warning: {row['tender_type']} reversal of {money(row['amount_paise'])} is open. Run payment-review.")
     return services
 
 
@@ -315,7 +343,9 @@ def _recover(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager,
     return 0
 
 
-def _payment_terminal(args: argparse.Namespace) -> SimulatedPaymentTerminal:
+def _payment_terminal(args: argparse.Namespace, config: StoreConfig) -> PaymentTerminal:
+    if config.payment_mode == "manual":
+        return ManualPaymentTerminal()
     return SimulatedPaymentTerminal(state_path=_data_dir(args) / "simulated_payments.json")
 
 
@@ -336,7 +366,7 @@ def _read_new_password(username: str) -> str:
 
 def _user_add(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
     auth = DBAuthManager(db)
-    if auth.has_users():
+    if auth.has_admin():
         if not args.admin:
             raise SecurityError("Adding a user needs --admin <username>.")
         actor = _approve_as_admin(auth, args.admin).username
@@ -412,8 +442,14 @@ def _menu_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _money_format(config: StoreConfig, db: DatabaseManager) -> Callable[[int], str]:
+    """Return a function that writes an amount in the store's currency."""
+    store = LocalizationService(db, config.resolved_country, config.default_country_fields).current()
+    return lambda amount: format_money(amount, store.profile.currency_code)
+
+
 def _payment_review(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
-    payments = TenderProcessor(db, _payment_terminal(args), audit)
+    payments = TenderProcessor(db, _payment_terminal(args, config), audit)
     if args.resolve:
         if not args.admin:
             raise SecurityError("Resolving a payment needs --admin <username>.")
@@ -421,8 +457,9 @@ def _payment_review(args: argparse.Namespace, config: StoreConfig, db: DatabaseM
         print("Payment marked as reversed.")
         return 0
     rows = payments.unresolved()
+    money = _money_format(config, db)
     for row in rows:
-        print(f"{row['id']}  {row['tender_type']}  {format_inr(row['amount_paise'])}  {row['approval_code']}  {row['created_at']}")
+        print(f"{row['id']}  {row['tender_type']}  {money(row['amount_paise'])}  {row['approval_code']}  {row['created_at']}")
     print(f"{len(rows)} payment(s) to check.")
     return 0
 
@@ -507,6 +544,43 @@ def _idc_flush(args: argparse.Namespace, config: StoreConfig, db: DatabaseManage
     return 1 if failed else 0
 
 
+def _idc_receive(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
+    if bool(args.tls_cert) != bool(args.tls_key):
+        raise ValueError("Use --tls-cert and --tls-key together.")
+    keys = {}
+    for entry in args.key:
+        terminal_id, separator, file = entry.partition("=")
+        if not separator or not terminal_id or not file:
+            raise ValueError(f"Invalid --key '{entry}'; expected TERMINAL=FILE.")
+        keys[terminal_id] = read_secret_file(Path(file))
+    tls = server_tls_context(args.tls_cert, args.tls_key) if args.tls_cert else None
+    port = config.idc_target_port if args.port is None else args.port
+    server = IDCTargetServer(args.host, port, keys or None, tls, db)
+    stop = _stop_on_signal()
+    server.start()
+    print(f"Receiving batches on {args.host}:{server.port}{' with TLS' if tls else ''} (Ctrl+C to stop)", flush=True)
+    stop.wait()
+    server.stop()
+    return 0
+
+
+def _stop_on_signal() -> threading.Event:
+    """Return an event that Ctrl+C or a service stop sets."""
+    stop = threading.Event()
+    for signal_number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signal_number, lambda *_: stop.set())
+    return stop
+
+
+def _audit_verify(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
+    checked, wrong = audit.verify_chain()
+    if wrong is not None:
+        print(f"Audit event {wrong} was changed, or an event before it was removed. {checked} event(s) before it are intact.")
+        return 1
+    print(f"Audit log intact: {checked} event(s) checked.")
+    return 0
+
+
 def _manifest_key(config: StoreConfig) -> bytes:
     return load_secret(MANIFEST_KEY_ENV, Path(config.manifest_key_file))
 
@@ -562,9 +636,7 @@ def _waystation(args: argparse.Namespace, config: StoreConfig, db: DatabaseManag
         workers.append(
             UpdatePoller(manager, Path(config.update_source_dir), config.poll_timeout_sec, config.poll_jitter_sec)
         )
-    stop = threading.Event()
-    for signal_number in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(signal_number, lambda *_: stop.set())
+    stop = _stop_on_signal()
     server.start()
     for worker in workers:
         worker.start()
@@ -579,8 +651,15 @@ def _waystation(args: argparse.Namespace, config: StoreConfig, db: DatabaseManag
 def _sale_demo(args: argparse.Namespace, config: StoreConfig, db: DatabaseManager, audit: AuditLogger) -> int:
     services = build_services(db, config, _token_secret(args))
     if services.auth.has_users(other_than=DEMO_USER):
-        raise ValueError("sale-demo writes a demo user and prices. Use --db with a scratch database.")
+        raise ValueError("sale-demo writes a demo user, prices, and a sale. Give --scratch-db a new file, not a store database.")
     services.auth.register_user(DEMO_USER, "synth-demo-pass", Role.CASHIER)
+    try:
+        return _run_sale_demo(args, services)
+    finally:
+        services.auth.deactivate_user(DEMO_USER)  # Its password is public.
+
+
+def _run_sale_demo(args: argparse.Namespace, services: RegisterServices) -> int:
     token = services.auth.authenticate(DEMO_USER, "synth-demo-pass")
     services.catalog.seed_sample_qsr_catalog()
     shift = services.shifts.open_shift(token, args.date, opening_float_paise=50000)
@@ -626,6 +705,7 @@ def _store_setup(args: argparse.Namespace, config: StoreConfig, db: DatabaseMana
         for spec in profile.fields:
             req = "required" if spec.required else "optional"
             hint = f" e.g. {spec.placeholder}" if spec.placeholder else ""
+            hint += "".join(f"; {value or 'empty'} = {label}" for value, label in spec.choices)
             existing = current.fields.get(spec.key, "") if current.country_code == profile.code else ""
             default_hint = f" [{existing}]" if existing else ""
             entered = input(f"  {spec.label} ({req}{hint}){default_hint}: ").strip()
@@ -656,6 +736,8 @@ COMMANDS = {
     "fiscal-sod": _fiscal_sod,
     "fiscal-eod": _fiscal_eod,
     "idc-flush": _idc_flush,
+    "idc-receive": _idc_receive,
+    "audit-verify": _audit_verify,
     "store-sync": _store_sync,
     "store-share-sign": _store_share_sign,
     "recover": _recover,

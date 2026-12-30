@@ -6,6 +6,7 @@ import contextlib
 import io
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -24,7 +25,8 @@ class ConsoleTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.db = DatabaseManager(":memory:")
         self.addCleanup(self.db.close)
-        self.services = build_services(self.db, load_store_config(CONFIG_PATH), SECRET)
+        config = replace(load_store_config(CONFIG_PATH), payment_mode="simulated")
+        self.services = build_services(self.db, config, SECRET)
         self.services.catalog.seed_sample_qsr_catalog()
         self.services.auth.register_user("cashier1", PASSWORD, Role.CASHIER)
         self.services.auth.register_user("boss1", PASSWORD, Role.SUPERVISOR)
@@ -151,7 +153,10 @@ class TestRegisterConsole(ConsoleTestCase):
         self.assertIn("already has a return", self.run_line(f"void {invoice} mistake boss1"))
         self.assertIn(" 9", self.run_line("stock"))
         self.assertIn("not authorized", self.run_line("stock-adjust QSR-BGR-01 -1 x"))
-        self.assertIn("Recorded", self.run_line("cash paid_out 500 milk for tea"))
+        with mock.patch.object(self.console, "stdin", io.StringIO("cashier1\n")):
+            self.assertIn("not authorized", self.run_line("cash paid_out 500 milk for tea"))
+        with mock.patch.object(self.console, "stdin", io.StringIO("boss1\n")):
+            self.assertIn("Recorded", self.run_line("cash paid_out 500 milk for tea"))
         self.assertIn("not authorized", self.run_line("x-report"))
         self.assertIn("Finished 0", self.run_line("finish-returns"))
         self.run_line("logout")
@@ -251,16 +256,17 @@ class TestUserCommands(unittest.TestCase):
         self.assertNotIn("[INFO]", err)
 
     def test_sale_demo_errors_are_one_line_and_never_touch_real_users(self) -> None:
-        self.assertEqual(self.run_cli("sale-demo", "--date", "2026-12-27")[0], 0)
+        demo = ("sale-demo", "--scratch-db", str(self.db_path), "--date", "2026-12-27")
+        self.assertEqual(self.run_cli(*demo)[0], 0)
         self.assertEqual(self.run_cli("fiscal-eod", "--date", "2026-12-27")[0], 0)
-        code, _, err = self.run_cli("sale-demo", "--date", "2026-12-27")
+        code, _, err = self.run_cli(*demo)
         self.assertEqual(code, 1)
         self.assertNotIn("Traceback", err)
         self.assertIn("Error: ", err)
 
         self.db_path = self.db_path.with_name("real.db")
         self.run_cli("user-add", "--username", "root1", "--role", "admin", passwords=(PASSWORD, PASSWORD))
-        self.assertEqual(self.run_cli("sale-demo")[0], 1)
+        self.assertEqual(self.run_cli("sale-demo", "--scratch-db", str(self.db_path))[0], 1)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from ..core.config import StoreConfig
 from ..core.database import DatabaseManager
-from ..core.localization import LocalizationService
+from ..core.localization import LocalizationService, StoreLocalization
 from ..core.logging_audit import AuditLogger
 from ..core.security import DBAuthManager
 from ..peripherals.escpos import (
@@ -16,12 +16,14 @@ from ..peripherals.escpos import (
     TcpEscPosTransport,
 )
 from ..peripherals.hal import CashDrawer, PaymentTerminal, ReceiptPrinter, TcpTransportConfig
-from ..peripherals.payment_driver import SimulatedPaymentTerminal
+from ..peripherals.payment_driver import ManualPaymentTerminal, SimulatedPaymentTerminal, build_upi_qr_uri
+from ..peripherals.qr import encode_qr
 from ..peripherals.simulated_devices import SimulatedCashDrawer, SimulatedReceiptPrinter
 from .cash import CashManager
 from .catalog import CatalogRepository
 from .inventory import InventoryService
 from .kitchen import KitchenService
+from .payments import UPI_ID_MISSING
 from .register import SaleService, ShiftManager
 from .returns import ReturnService
 
@@ -57,18 +59,37 @@ def _build_printer_and_drawer(config: StoreConfig) -> tuple[ReceiptPrinter, Cash
     return SimulatedReceiptPrinter(), SimulatedCashDrawer()
 
 
+MAX_UPI_URI_LENGTH = 400
+
+
+def upi_payment_rows(localization: StoreLocalization, amount_paise: int, reference: str) -> list[str]:
+    """Return the QR code that asks a UPI app to pay this amount to the store.
+
+    Raises ValueError if the store has no UPI ID.
+    """
+    if not localization.upi_id:
+        raise ValueError(UPI_ID_MISSING)
+    name = localization.fields.get("business_name", "")
+    uri = build_upi_qr_uri(localization.upi_id, name, amount_paise, reference)
+    while len(uri) > MAX_UPI_URI_LENGTH and name:  # A shorter name keeps the code easy to scan.
+        name = name[:-1]
+        uri = build_upi_qr_uri(localization.upi_id, name, amount_paise, reference)
+    return encode_qr(uri)
+
+
 def build_services(
     db: DatabaseManager,
     config: StoreConfig,
     secret_key: bytes,
     payment_terminal: PaymentTerminal | None = None,
 ) -> RegisterServices:
-    """Build the services for the configured terminal. Devices are simulated unless one is given."""
+    """Build the services for the configured terminal. payment_terminal replaces the one from the config."""
     audit = AuditLogger(db)
     auth = DBAuthManager(db, secret_key=secret_key)
     localization = LocalizationService(db, config.resolved_country, config.default_country_fields)
     printer, drawer = _build_printer_and_drawer(config)
-    payment_terminal = payment_terminal or SimulatedPaymentTerminal()
+    if payment_terminal is None:
+        payment_terminal = SimulatedPaymentTerminal() if config.payment_mode == "simulated" else ManualPaymentTerminal()
     return RegisterServices(
         db=db,
         config=config,

@@ -1,4 +1,4 @@
-"""Cart pricing: modifiers, discounts, and tax-exclusive CGST + SGST in integer paise."""
+"""Cart pricing: modifiers, discounts, and tax-exclusive or tax-inclusive GST in integer paise."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Iterable
 
+from ..core.localization import StoreLocalization
 from .catalog import Component, Modifier, Product
 
 BPS_SCALE = 10_000
@@ -15,6 +16,11 @@ def apply_bps(amount_paise: int, bps: int) -> int:
     """Return amount x bps / 10000, rounded half up to a whole paisa."""
     exact = Decimal(amount_paise) * Decimal(bps) / Decimal(BPS_SCALE)
     return int(exact.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def round_to_unit(paise: int) -> int:
+    """Round an amount half up to a whole currency unit, such as a rupee."""
+    return int((Decimal(paise) / Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)) * 100
 
 
 def allocate(amount: int, weights: list[int]) -> list[int]:
@@ -75,18 +81,19 @@ class CartLine:
         return self.unit_price_paise * self.quantity
 
     @property
-    def _net_paise(self) -> int:
+    def net_paise(self) -> int:
+        """Price after discounts, as listed: with GST for a tax-inclusive product, else without."""
         return self.gross_paise - self.discount_paise
 
     @property
     def subtotal_paise(self) -> int:
         if not self.tax_inclusive:
-            return self._net_paise
-        exact = Decimal(self._net_paise) * Decimal(BPS_SCALE) / Decimal(BPS_SCALE + self.gst_rate_bps)
+            return self.net_paise
+        exact = Decimal(self.net_paise) * Decimal(BPS_SCALE) / Decimal(BPS_SCALE + self.gst_rate_bps)
         return int(exact.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
     def _inclusive_tax(self) -> int:
-        return self._net_paise - self.subtotal_paise
+        return self.net_paise - self.subtotal_paise
 
     @property
     def cgst_paise(self) -> int:
@@ -123,7 +130,7 @@ class CartLine:
     @property
     def total_paise(self) -> int:
         if self.tax_inclusive:
-            return self._net_paise
+            return self.net_paise
         return self.subtotal_paise + self.tax_paise
 
     def as_record(self) -> dict[str, Any]:
@@ -156,6 +163,11 @@ class Cart:
     _order_discount: Discount | None = None
     tax_system: str = "split_gst"
     round_off: bool = False
+
+    @classmethod
+    def for_store(cls, localization: StoreLocalization) -> "Cart":
+        """Create an empty cart with the store's tax and rounding rules."""
+        return cls(tax_system=localization.tax_system, round_off=localization.round_off)
 
     def add_item(self, product: Product, quantity: int = 1, modifiers: Iterable[Modifier] = ()) -> str:
         """Add a product and return its line ID (the SKU, plus any modifier IDs)."""
@@ -206,7 +218,7 @@ class Cart:
         ]
         if self._order_discount is None:
             return lines
-        bases = [line.subtotal_paise for line in lines]
+        bases = [line.net_paise for line in lines]
         shares = allocate(self._order_discount.amount_on(sum(bases)), bases)
         return [replace(line, discount_paise=line.discount_paise + share) for line, share in zip(lines, shares)]
 
@@ -239,8 +251,7 @@ class Cart:
         if not self.round_off:
             return 0
         raw = sum(line.total_paise for line in self.priced_lines())
-        rounded = int((Decimal(raw) / Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)) * 100
-        return rounded - raw
+        return round_to_unit(raw) - raw
 
     @property
     def total_paise(self) -> int:

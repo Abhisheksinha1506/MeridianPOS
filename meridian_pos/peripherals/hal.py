@@ -19,6 +19,7 @@ class PeripheralErrorCode(str, Enum):
     DECLINED = "0116"
     TIMEOUT = "0200"
     TRANSPORT_UNAVAILABLE = "0201"
+    CONFIRM_BY_HAND = "0300"
 
 
 class PeripheralError(Exception):
@@ -106,6 +107,9 @@ class AsyncPaymentUpdate:
 
 
 class PaymentTerminal(ABC):
+    # False if staff confirm each payment by hand, because no connected device or provider can.
+    confirms_payments = True
+
     @abstractmethod
     def authorize(self, amount_cents: int, reference_id: str, method: str = "card") -> str:
         """Authorize a payment by card, UPI, or meal voucher and return an approval code.
