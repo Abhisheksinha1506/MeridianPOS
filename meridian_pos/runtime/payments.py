@@ -18,7 +18,7 @@ ELECTRONIC_TENDERS = ("card", "upi", "meal_voucher")
 TENDER_NAMES = {CASH: "Cash", "card": "Card", "upi": "UPI", "meal_voucher": "Meal voucher"}
 
 
-_REFERENCE = re.compile(r"[A-Z0-9-]{4,35}")
+_REFERENCE = re.compile(r"(?=.*[A-Z0-9])[A-Z0-9-]{4,35}")
 _CARD_NUMBER_DIGITS = range(13, 20)
 _LABEL_WIDTH = 24
 UPI_ID_MISSING = "UPI is off: set the store's UPI ID in Manager, Store & Country Setup, or with store-setup."
@@ -28,12 +28,16 @@ class PaymentHeld(RuntimeError):
     """The customer has paid outside MeridianPOS, but the sale is not saved. The same payment can be used again."""
 
 
-def clean_reference(text: str) -> str:
+def clean_reference(text: str, tender_type: str = "") -> str:
     """Return a payment or refund reference in upper case.
+
+    A UPI reference also loses its hyphens, so that each payment has only one spelling.
 
     Raises ValueError if it is not a reference, or if it could be a card number, which must never be stored.
     """
     reference = text.strip().upper()
+    if tender_type == "upi":
+        reference = reference.replace("-", "")
     if not _REFERENCE.fullmatch(reference):
         raise ValueError("Enter the payment reference: 4 to 35 letters, digits, or hyphens.")
     digits = reference.replace("-", "")
@@ -110,7 +114,7 @@ class TenderProcessor:
             return [replace(t, reference="") for t in tenders]
         if not upi_id and any(t.tender_type == "upi" for t in tenders):
             raise ValueError(UPI_ID_MISSING)
-        return [t if t.tender_type == CASH else replace(t, reference=clean_reference(t.reference)) for t in tenders]
+        return [t if t.tender_type == CASH else replace(t, reference=clean_reference(t.reference, t.tender_type)) for t in tenders]
 
     def release_for_retry(self, sale_id: str, tenders: list[Tender]) -> None:
         """Prepare another try of an uncommitted sale, so that no customer pays twice.

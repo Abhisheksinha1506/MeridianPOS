@@ -377,16 +377,27 @@ class SaleService:
                 "SELECT sale_id FROM sales WHERE status = 'pending_payment' AND terminal_id = ?",
                 (self._config.terminal_id,),
             ).fetchall()
-        removed = 0
+        removed = cancelled = 0
         for row in pending:
             try:
                 self._payments.release(row["sale_id"])
             except RuntimeError:  # Already in the audit log.
                 continue
             with self._db.transaction(immediate=True) as conn:
-                if conn.execute("SELECT 1 FROM sale_tenders WHERE sale_id = ? AND manual = 1", (row["sale_id"],)).fetchone():
+                manual = [
+                    tender["status"]
+                    for tender in conn.execute(
+                        "SELECT status FROM sale_tenders WHERE sale_id = ? AND manual = 1", (row["sale_id"],)
+                    )
+                ]
+                if manual:
                     # Refunded by hand. Keep the references, so that the same payment cannot pay another bill.
-                    conn.execute("UPDATE sales SET status = 'cancelled' WHERE sale_id = ?", (row["sale_id"],))
+                    # Another process may have saved the sale since it was listed, so check its state again.
+                    if all(status == "voided" for status in manual):
+                        cancelled += conn.execute(
+                            "UPDATE sales SET status = 'cancelled' WHERE sale_id = ? AND status = 'pending_payment'",
+                            (row["sale_id"],),
+                        ).rowcount
                     continue
                 deleted = conn.execute(
                     "DELETE FROM sales WHERE sale_id = ? AND status = 'pending_payment'", (row["sale_id"],)
@@ -394,6 +405,8 @@ class SaleService:
                 if deleted:
                     conn.execute("DELETE FROM sale_tenders WHERE sale_id = ?", (row["sale_id"],))
                 removed += deleted
+        if cancelled:
+            self._audit.record("recovery", "sale_cancelled", f"Cancelled {cancelled} sale(s) after a refund", level="WARNING")
         if removed:
             self._audit.record("recovery", "cleanup_pending_sales", f"Removed {removed} uncommitted sale(s)", level="WARNING")
         return removed

@@ -114,6 +114,33 @@ class TestManualSales(ManualTestCase):
             [("2027-01-02", self.shift.shift_id, "committed")],
         )
 
+    def test_hyphens_do_not_make_a_used_upi_reference_new(self) -> None:
+        self.sell(self.cart(("BGR", 1)), [UPI])
+        for index, copy in enumerate(("5123-4567-8901", "512345678901-", "-512345678901")):
+            with self.subTest(copy=copy), self.assertRaisesRegex(ValueError, "already used"):
+                self.sell(self.cart(("BGR", 1)), [Tender("upi", 12600, copy)], f"copy{index}")
+        halves = [Tender("upi", 6300, "600000000001"), Tender("upi", 6300, "6000-0000-0001")]
+        with self.assertRaisesRegex(ValueError, "already used"):
+            self.sell(self.cart(("BGR", 1)), halves, "halves")
+        for empty in ("----", "--------"):
+            with self.subTest(empty=empty), self.assertRaises(ValueError):
+                self.sell(self.cart(("BGR", 1)), [Tender("card", 12600, empty)], "empty")
+
+    def test_recovery_never_cancels_a_sale_that_another_process_just_saved(self) -> None:
+        self.fail_commit([UPI])
+        sales = self.pos.sales
+        patched = mock.patch.object(sales._payments, "release")
+
+        def commit_first(sale_id: str) -> None:
+            patched.stop()
+            self.sell(self.cart(("BGR", 1)), [UPI])
+            sales._payments.release(sale_id)
+
+        patched.start().side_effect = commit_first
+        self.assertEqual(sales.recover_incomplete_sales(), 0)
+        self.assertEqual(self.rows("SELECT status FROM sales"), [("committed",)])
+        self.assertEqual(self.tenders()[0][2], "settled")
+
     def test_recovery_during_the_commit_can_be_repeated(self) -> None:
         with self.assertRaises(PaymentHeld):
             self.sell(self.cart(("BGR", 1)), [UPI], before_commit_hook=self.pos.sales.recover_incomplete_sales)
